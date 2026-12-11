@@ -65,6 +65,64 @@ function playView(p, s) {
   return `<div class="play">${logo}<span class="ptext">${esc(p.text)}</span>${pts}</div>`;
 }
 
+// ---------- hoop ----------
+// The open game's hoop sits left of its detail, as tall as the detail. It is kept across re-renders
+// (only the detail next to it is redrawn), so a shot in flight is never cut short.
+const HOOP_SCENE = 200; // hoop.css lays the hoop out in a 200×200 scene
+const hoopBox = document.createElement("div");
+hoopBox.className = "hoopbox";
+const hoopStage = document.createElement("div");
+hoopBox.appendChild(hoopStage);
+const hoop = createHoop(hoopStage);
+// text only: the words float over the middle of the detail instead, at full size
+const wordsBox = document.createElement("div");
+wordsBox.className = "hoopwords";
+const wordsStage = document.createElement("div");
+wordsBox.appendChild(wordsStage);
+const words = createHoopWords(wordsStage);
+let fx = hoop; // whichever shows the shots now
+const detailHost = document.createElement("div");
+detailHost.className = "dhost";
+
+// what the hoop last saw of the open game, to shoot only for what changed since
+const hs = { id: null, totals: [], play: null };
+
+// A team's total going up shoots the points (split into shots of at most three); a play-by-play
+// line that is a miss shoots a miss. Opening a game only takes note of where it stands.
+function hoopFeed(d, s) {
+  const totals = d.teams.map((t) => t.total);
+  const play = d.play?.text ?? null;
+  if (d.id !== hs.id) {
+    Object.assign(hs, { id: d.id, totals, play });
+    return;
+  }
+  d.teams.forEach((t, i) => {
+    const prev = hs.totals[i];
+    let gain = t.total != null && prev != null ? t.total - prev : 0;
+    if (gain <= 0 || gain > 6) return; // nothing new, or a jump after the app slept: not worth replaying
+    while (gain > 0) {
+      const p = gain === 4 ? 2 : Math.min(3, gain);
+      fx.shoot({ points: p, logo: logoOf(t, s) });
+      gain -= p;
+    }
+  });
+  if (play && play !== hs.play && /\bmiss(es|ed)?\b/i.test(play)) {
+    fx.shoot({ miss: true, logo: d.play.logo || d.play.logoDark ? logoOf(d.play, s) : undefined });
+  }
+  Object.assign(hs, { totals, play });
+}
+
+// Clicking the hoop plays a sample, in turn: a three, a bank shot, a free throw, a miss.
+const SAMPLES = [{ points: 3 }, { points: 2 }, { points: 1 }, { miss: true }];
+let sample = 0;
+function hoopSample() {
+  const ev = { ...SAMPLES[sample % SAMPLES.length] };
+  const team = last?.detail?.teams[sample % 2];
+  if (team) ev.logo = logoOf(team, last.settings);
+  sample++;
+  fx.shoot(ev);
+}
+
 // ---------- box score bubble ----------
 // Opens over the detail's "Box score" button; one team at a time (tab group), scrolls inside.
 // It lives in this page only: kept across re-renders, refreshed every 20 s while the game is on.
@@ -155,7 +213,31 @@ function render(payload) {
   const left = custom ? s.widgetX < screen.width / 2 : pos.endsWith("left");
   root.className = `${below ? "below" : ""} ${left ? "left" : ""}`;
   pop.innerHTML = detail && bs.open ? bubbleView(s, below) : "";
-  box.innerHTML = detail ? detailView(detail, s) : items.length
+  if (detail) {
+    // the hoop beside the detail, the words over it, or neither; only the detail is redrawn
+    const mode = s.widgetHoop || "hoop";
+    const parts = mode === "hoop" ? [hoopBox, detailHost] : mode === "text" ? [detailHost, wordsBox] : [detailHost];
+    if (parts.some((p, i) => box.children[i] !== p) || box.children.length !== parts.length) box.replaceChildren(...parts);
+    box.classList.toggle("withhoop", mode === "hoop");
+    box.classList.toggle("withwords", mode === "text");
+    fx = mode === "text" ? words : hoop;
+    detailHost.innerHTML = detailView(detail, s);
+    if (mode === "hoop") {
+      // the hoop is as tall as the detail, and square
+      const h = detailHost.getBoundingClientRect().height;
+      hoopBox.style.width = hoopBox.style.height = `${h}px`;
+      hoopStage.style.transform = `scale(${h / HOOP_SCENE})`;
+    } else if (mode === "text") {
+      // full size at the default text size, growing with it
+      wordsStage.style.transform = `scale(${(s.widgetSize / 14).toFixed(3)})`;
+    }
+    if (mode !== "off") hoopFeed(detail, s);
+    else hs.id = null;
+  } else {
+    hs.id = null;
+    box.classList.remove("withhoop");
+  }
+  if (!detail) box.innerHTML = items.length
     ? items.map((it) => {
         const badge = s.widgetBadge && it.badge ? `<span class="badge ${it.tone}">${esc(it.badge)}</span>` : "";
         const main = `<span class="main">${matchup(it, s)}</span>`;
@@ -206,6 +288,10 @@ root.addEventListener("click", (e) => {
     if (bs.open) boxClose();
     else boxOpen(boxBtn.dataset.id);
     if (last) render(last);
+    return;
+  }
+  if (e.target.closest(".hoopbox") || (box.classList.contains("withwords") && e.altKey && e.target.closest("#box"))) {
+    hoopSample();
     return;
   }
   // inside the bubble: switch teams; anything else there does nothing

@@ -187,3 +187,17 @@ html, body { margin: 0; padding: 0; background: transparent; overflow: hidden; u
 .bg-light .bt thead th, .bg-light .bt tfoot td { background: #fff; color: inherit; }
 .bg-light .bt thead th { color: rgba(29, 29, 31, .55); }
 .bmsg { margin: .6em 1em; opacity: .7; }
+
+/* ---------- hoop, left of the game detail ---------- */
+#box.withhoop { flex-direction: row; align-items: flex-start; gap: calc(var(--size) * .5); }
+/* sized by widget.js to the detail's height; the 200×200 scene inside is scaled to fit and clipped */
+.hoopbox { position: relative; flex: none; overflow: hidden; }
+.hoopbox .hoop { transform-origin: 0 0; }
+.clickable .hoopbox { cursor: pointer; }
+/* text only: the words float over the middle of the detail; they never take any room */
+#box.withwords { position: relative; }
+.hoopwords {
+  position: absolute; inset: 0; pointer-events: none;
+  display: flex; align-items: center; justify-content: center;
+}
+.hoopwords .hoop { flex: none; }

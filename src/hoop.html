@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Hoop</title>
+<link rel="stylesheet" href="hoop.css">
+<style>
+  /* demo page: open on its own to try the shots */
+  html, body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, sans-serif; }
+  body { background: linear-gradient(160deg, #3b4a63, #1d2433); min-height: 100vh; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px; color: #fff; }
+  #controls { display: flex; gap: 8px; }
+  #controls button {
+    font: inherit; font-size: 14px; font-weight: 600; padding: 6px 14px; border-radius: 8px; border: 0;
+    background: rgba(255, 255, 255, .14); color: #fff; cursor: pointer;
+  }
+  #controls button:hover { background: rgba(255, 255, 255, .26); }
+</style>
+</head>
+<body>
+<div id="stage"></div>
+
+<div id="controls">
+  <button data-p="1">+1 자유투</button>
+  <button data-p="2">+2 뱅크슛</button>
+  <button data-p="3">+3 스위시</button>
+  <button data-p="miss">실패</button>
+</div>
+
+<script src="hoop.js"></script>
+<script>
+  const hoop = createHoop(document.getElementById("stage"));
+  document.getElementById("controls").addEventListener("click", (e) => {
+    const b = e.target.closest("button");
+    if (b) hoop.shoot(b.dataset.p === "miss" ? { miss: true } : { points: Number(b.dataset.p) });
+  });
+</script>
+</body>
+</html>

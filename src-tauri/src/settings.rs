@@ -38,6 +38,7 @@ pub struct Settings {
     pub widget_flash: bool, // light up the score of the team that just scored
     pub widget_click_through: bool, // clicks go to the window below (games can then be picked from the menu bar only)
     pub widget_teams: String, // "both" (logo + abbreviation) | "name" | "logo"
+    pub widget_hoop: String, // shots in the game detail: "hoop" (hoop + words) | "text" (words only) | "off"
     pub widget_locked: bool, // click-through, can't be dragged
     pub widget_hide_idle: bool,
 
@@ -81,6 +82,7 @@ impl Default for Settings {
             widget_flash: true,
             widget_click_through: false,
             widget_teams: "both".into(),
+            widget_hoop: "hoop".into(),
             widget_locked: true,
             widget_hide_idle: true,
             notify_start: true,
