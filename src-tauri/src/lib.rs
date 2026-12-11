@@ -80,7 +80,11 @@ fn render_tray(app: &AppHandle) {
     let view = {
         let core = shared.core.lock().unwrap();
         if core.settings.tray_text {
-            text::tray_view(&core.settings, &core.games, core.rotate, &|a| shared.logos.has(a))
+            let now = Instant::now();
+            let tracks = &core.tracks;
+            text::tray_view(&core.settings, &core.games, core.rotate, &|a| shared.logos.has(a), &|g| {
+                tracks.get(&g.id).and_then(|t| t.scored_within(now, FLASH_SECS))
+            })
         } else {
             text::TrayView { title: String::new(), segs: vec![] }
         }
@@ -89,7 +93,15 @@ fn render_tray(app: &AppHandle) {
 
     // logos inside the line ("[logo] 104 - 98 [logo] · 4Q") replace the app icon; otherwise the
     // basketball icon with plain text
-    let rich = cfg!(target_os = "macos") && view.has_logos();
+    let rich = cfg!(target_os = "macos") && view.rich();
+    // a scored pill comes off on its own once it has been up for FLASH_SECS
+    if view.segs.iter().any(|x| matches!(x, text::Seg::Pill(_))) {
+        let app = app.clone();
+        tauri::async_runtime::spawn(async move {
+            tokio::time::sleep(Duration::from_millis(FLASH_SECS * 1000 + 300)).await;
+            render_tray(&app);
+        });
+    }
     let key = if rich { "rich" } else { "plain" };
     let changed = {
         let mut core = shared.core.lock().unwrap();
@@ -118,6 +130,7 @@ fn render_tray(app: &AppHandle) {
                 }
                 match seg {
                     text::Seg::Text(t) => v.push(tray_rich::Piece::Text(t.clone())),
+                    text::Seg::Pill(t) => v.push(tray_rich::Piece::Pill(t.clone())),
                     text::Seg::Logo(a) => {
                         if let Some(png) = shared.logos.png(a) {
                             v.push(tray_rich::Piece::Image(png));

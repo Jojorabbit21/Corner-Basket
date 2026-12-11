@@ -3,10 +3,11 @@
 // each logo next to its own score.
 
 use objc2::runtime::AnyObject;
+use objc2::rc::Retained;
 use objc2::{AllocAnyThread, MainThreadMarker};
 use objc2_app_kit::{
-    NSAttributedStringAttachmentConveniences, NSColor, NSFont, NSFontAttributeName, NSForegroundColorAttributeName, NSImage,
-    NSTextAttachment,
+    NSAttributedStringAttachmentConveniences, NSAttributedStringNSStringDrawing, NSBezierPath, NSColor, NSFont,
+    NSFontAttributeName, NSForegroundColorAttributeName, NSImage, NSTextAttachment,
 };
 use objc2_foundation::{NSAttributedString, NSData, NSDictionary, NSMutableAttributedString, NSPoint, NSRect, NSSize, NSString};
 
@@ -14,6 +15,38 @@ pub enum Piece {
     Text(String),
     /// PNG bytes
     Image(Vec<u8>),
+    /// text on a green rounded pill (a score that just changed)
+    Pill(String),
+}
+
+/// Pill padding and corner radius, in points.
+const PILL_PAD_X: f64 = 4.0;
+const PILL_PAD_Y: f64 = 1.5;
+const PILL_RADIUS: f64 = 4.0;
+
+/// Draw `text` in white on a green rounded rectangle, as an image the size of the pill.
+fn pill_image(text: &str, font: &NSFont) -> Retained<NSImage> {
+    let white = NSColor::whiteColor();
+    let keys = unsafe { [NSFontAttributeName, NSForegroundColorAttributeName] };
+    let objs: [&AnyObject; 2] = [font.as_ref(), white.as_ref()];
+    let attrs = NSDictionary::from_slices(&keys, &objs);
+    let s = unsafe { NSAttributedString::initWithString_attributes(NSAttributedString::alloc(), &NSString::from_str(text), Some(&attrs)) };
+    let ts = s.size();
+    let size = NSSize::new((ts.width + PILL_PAD_X * 2.0).ceil(), (ts.height + PILL_PAD_Y * 2.0).ceil());
+    let img = NSImage::initWithSize(NSImage::alloc(), size);
+    #[allow(deprecated)]
+    img.lockFocus();
+    NSColor::systemGreenColor().setFill();
+    NSBezierPath::bezierPathWithRoundedRect_xRadius_yRadius(
+        NSRect::new(NSPoint::new(0.0, 0.0), size),
+        PILL_RADIUS,
+        PILL_RADIUS,
+    )
+    .fill();
+    s.drawAtPoint(NSPoint::new((size.width - ts.width) / 2.0, (size.height - ts.height) / 2.0));
+    #[allow(deprecated)]
+    img.unlockFocus();
+    img
 }
 
 /// Logo size in points.
@@ -49,6 +82,16 @@ pub fn apply(inner: &tray_icon::TrayIcon, pieces: &[Piece]) {
                 // centered on the capital letters
                 let y = (font.capHeight() - LOGO) / 2.0;
                 att.setBounds(NSRect::new(NSPoint::new(0.0, y), NSSize::new(LOGO, LOGO)));
+                line.appendAttributedString(&NSAttributedString::attributedStringWithAttachment(&att));
+            }
+            Piece::Pill(text) => {
+                let img = pill_image(text, &font);
+                let size = img.size();
+                let att = NSTextAttachment::new();
+                att.setImage(Some(&img));
+                // the text inside sits where it would on the line: center the pill on the capitals
+                let y = (font.capHeight() - size.height) / 2.0;
+                att.setBounds(NSRect::new(NSPoint::new(0.0, y), size));
                 line.appendAttributedString(&NSAttributedString::attributedStringWithAttachment(&att));
             }
         }

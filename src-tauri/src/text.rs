@@ -247,6 +247,8 @@ pub fn game_abbrs(s: &Settings, g: &Game) -> Vec<String> {
 pub enum Seg {
     Text(String),
     Logo(String),
+    /// a score drawn on a green pill: that team just scored
+    Pill(String),
 }
 
 /// What the menu bar shows. `segs` holds the line with logos in it; `title` is the same line as
@@ -260,14 +262,22 @@ impl TrayView {
     fn empty() -> Self {
         TrayView { title: String::new(), segs: vec![] }
     }
-    pub fn has_logos(&self) -> bool {
-        self.segs.iter().any(|s| matches!(s, Seg::Logo(_)))
+    /// Whether the line needs drawing with images (logos or a scored pill) rather than plain text.
+    pub fn rich(&self) -> bool {
+        self.segs.iter().any(|s| matches!(s, Seg::Logo(_) | Seg::Pill(_)))
     }
 }
 
 /// `has_logo` says whether a team's logo is ready. Until every logo in the line has loaded
 /// (or when names are chosen), the line is plain text with team names.
-pub fn tray_view(s: &Settings, games: &[Game], rotate: usize, has_logo: &dyn Fn(&str) -> bool) -> TrayView {
+/// `scored(game)`: the team that scored in that game in the last few seconds (its score gets a pill).
+pub fn tray_view(
+    s: &Settings,
+    games: &[Game],
+    rotate: usize,
+    has_logo: &dyn Fn(&str) -> bool,
+    scored: &dyn Fn(&Game) -> Option<TeamSide>,
+) -> TrayView {
     // a team token becomes [logo] NAME, NAME or [logo]
     let build = |toks: Vec<Tok>| -> TrayView {
         let teams: Vec<&String> = toks.iter().filter_map(|t| if let Tok::Team(a) = t { Some(a) } else { None }).collect();
@@ -293,6 +303,10 @@ pub fn tray_view(s: &Settings, games: &[Game], rotate: usize, has_logo: &dyn Fn(
                     }
                     plain.push(a.clone());
                 }
+                Tok::Score(v, flash) => {
+                    segs.push(if *flash && s.tray_flash { Seg::Pill(v.clone()) } else { Seg::Text(v.clone()) });
+                    plain.push(v.clone());
+                }
                 Tok::Text(x) if !x.is_empty() => {
                     segs.push(Seg::Text(x.clone()));
                     plain.push(x.clone());
@@ -300,7 +314,8 @@ pub fn tray_view(s: &Settings, games: &[Game], rotate: usize, has_logo: &dyn Fn(
                 _ => {}
             }
         }
-        TrayView { title: plain.join(" "), segs: if logos { segs } else { vec![] } }
+        let pill = segs.iter().any(|x| matches!(x, Seg::Pill(_)));
+        TrayView { title: plain.join(" "), segs: if logos || pill { segs } else { vec![] } }
     };
     let txt = |x: String| Tok::Text(x);
 
@@ -313,7 +328,7 @@ pub fn tray_view(s: &Settings, games: &[Game], rotate: usize, has_logo: &dyn Fn(
             ("margin", _) => vec![me_t(), txt(it.badge)],
             ("short", State::In) => vec![me_t(), txt(format!("{} · {}", it.badge, it.sub))],
             ("short", _) => vec![me_t(), txt(format!("{} {}-{}", it.badge, me.score, them.score))],
-            _ => matchup_toks(s, g, true, &it.sub),
+            _ => matchup_toks(s, g, true, &it.sub, scored(g)),
         };
         return build(toks);
     }
@@ -327,21 +342,30 @@ pub fn tray_view(s: &Settings, games: &[Game], rotate: usize, has_logo: &dyn Fn(
     }
     let g = live[rotate % live.len()];
     let it = item(s, g);
-    let toks = matchup_toks(s, g, s.tray_format != "short", &it.sub);
+    let toks = matchup_toks(s, g, s.tray_format != "short", &it.sub, scored(g));
     build(toks)
 }
 
 /// A token of the menu bar line, before deciding between logos and names.
 enum Tok {
     Team(String),
+    /// a score, and whether that team just scored
+    Score(String, bool),
     Text(String),
 }
 
 /// "A 104 - 98 B · 4Q 2:31" as tokens, so each team's logo sits next to its own score.
-fn matchup_toks(s: &Settings, g: &Game, with_status: bool, sub: &str) -> Vec<Tok> {
+fn matchup_toks(s: &Settings, g: &Game, with_status: bool, sub: &str, scored: Option<TeamSide>) -> Vec<Tok> {
     let (a, b, joiner) = ordered(s, g);
-    let mid = if g.state == State::Pre { joiner.to_string() } else { format!("{} - {}", a.score, b.score) };
-    let mut v = vec![Tok::Team(a.abbr.clone()), Tok::Text(mid), Tok::Team(b.abbr.clone())];
+    let scorer = scored.map(|x| team_of(g, x).abbr.clone());
+    let score = |t: &Team| Tok::Score(t.score.to_string(), scorer.as_deref() == Some(t.abbr.as_str()));
+    let mut v = vec![Tok::Team(a.abbr.clone())];
+    if g.state == State::Pre {
+        v.push(Tok::Text(joiner.to_string()));
+    } else {
+        v.extend([score(a), Tok::Text("-".into()), score(b)]);
+    }
+    v.push(Tok::Team(b.abbr.clone()));
     if with_status {
         v.push(Tok::Text(format!("· {sub}")));
     }

@@ -30,4 +30,4 @@ chrono = { version = "0.4", default-features = false, features = ["clock", "std"
 tray-icon = "0.27"
 objc2 = "0.6"
 objc2-foundation = { version = "0.3", features = ["NSAttributedString", "NSDictionary", "NSData", "NSString", "NSGeometry", "NSArray", "NSObject"] }
-objc2-app-kit = { version = "0.3", features = ["NSStatusItem", "NSStatusBarButton", "NSButton", "NSControl", "NSView", "NSResponder", "NSImage", "NSTextAttachment", "NSAttributedString", "NSFont", "NSColor", "NSCell"] }
+objc2-app-kit = { version = "0.3", features = ["NSStatusItem", "NSStatusBarButton", "NSButton", "NSControl", "NSView", "NSResponder", "NSImage", "NSTextAttachment", "NSAttributedString", "NSFont", "NSColor", "NSCell", "NSBezierPath", "NSStringDrawing", "NSGraphics"] }

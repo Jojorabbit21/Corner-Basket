@@ -15,6 +15,7 @@ pub struct Settings {
     // menu bar
     pub tray_text: bool,
     pub tray_format: String, // "full" | "short" | "margin"
+    pub tray_flash: bool, // a green pill behind the score of the team that just scored
     pub tray_teams: String,  // "both" (logos as the icon + abbreviations) | "name" | "logo"
 
     // floating widget
@@ -59,6 +60,7 @@ impl Default for Settings {
             autostart: false,
             tray_text: true,
             tray_format: "full".into(),
+            tray_flash: true,
             tray_teams: "both".into(),
             widget: true,
             widget_scope: "auto".into(),
