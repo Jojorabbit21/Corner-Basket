@@ -16,7 +16,7 @@ html, body { margin: 0; padding: 0; background: transparent; overflow: hidden; u
 .bg-dark #box { background: rgba(20, 22, 26, .72); }
 .bg-light #box { background: rgba(255, 255, 255, .82); }
 /* unlocked: a dashed outline so it is clear the widget can be dragged */
-.unlocked #box { outline: 1px dashed rgba(127,127,127,.8); outline-offset: -1px; cursor: grab; }
+.unlocked #box { outline: 1px dashed rgba(127,127,127,.8); outline-offset: -1px; }
 .bg-none.unlocked #box, .bg-shadow.unlocked #box { background: rgba(127,127,127,.18); }
 
 .row { display: flex; align-items: center; gap: .5em; }
@@ -44,3 +44,61 @@ html, body { margin: 0; padding: 0; background: transparent; overflow: hidden; u
 .bg-shadow .logo, .bg-none .logo { filter: drop-shadow(0 1px 1.5px rgba(0,0,0,.6)); }
 .joiner { opacity: .7; }
 .main { display: inline-flex; align-items: center; gap: .3em; }
+
+/* a team just scored: its number pops and glows, then settles (runs once per render) */
+.score { display: inline-block; }
+.fresh { animation: scored 2.4s ease-out 1; }
+@keyframes scored {
+  0% { transform: scale(1.2); color: #ffb020; text-shadow: 0 0 .5em rgba(255, 166, 0, .9); }
+  35% { transform: scale(1.08); color: #ffb020; }
+  100% { transform: scale(1); }
+}
+.bg-light .fresh { animation-name: scored-light; }
+@keyframes scored-light {
+  0% { transform: scale(1.2); color: #d9480f; }
+  35% { transform: scale(1.08); color: #d9480f; }
+  100% { transform: scale(1); }
+}
+
+/* picking a game */
+.clickable .pick { cursor: pointer; border-radius: .3em; margin: 0 -.25em; padding: 0 .25em; }
+.clickable .pick:hover { background: rgba(127, 127, 127, .22); }
+.clickable .detail { cursor: pointer; }
+
+/* game detail: quarter-by-quarter table */
+.detail { display: flex; flex-direction: column; gap: .3em; }
+.dhead { display: flex; justify-content: space-between; align-items: center; gap: 1.2em; font-size: .82em; }
+.back { opacity: .6; }
+.clickable .detail:hover .back { opacity: 1; }
+.dstatus { opacity: .8; }
+.dstatus.live { color: #ff6b5a; opacity: 1; }
+.bg-light .dstatus.live { color: #c92a2a; }
+.detail.clutch .dstatus { animation: pulse 1.6s ease-in-out infinite; }
+.ls { border-collapse: collapse; }
+.ls th { font-size: .72em; font-weight: 600; opacity: .6; padding: 0 .45em .15em; text-align: center; }
+.ls td { padding: .12em .45em; text-align: center; min-width: 1.4em; }
+.ls tr + tr td { border-top: 1px solid rgba(127, 127, 127, .3); }
+.ls .tm { text-align: left; padding-left: 0; white-space: nowrap; }
+.ls .tmw { display: flex; align-items: center; }
+.ls .rec { font-size: .68em; opacity: .55; margin-left: .45em; }
+.ls .tot { font-weight: 700; padding-left: .7em; }
+.ls th.tot { font-weight: 600; }
+.ls .cur { color: #ffb020; opacity: 1; }
+.bg-light .ls .cur { color: #d9480f; }
+.ls tr.win .tot { color: #3fb950; }
+.bg-light .ls tr.win .tot { color: #1a7f37; }
+
+/* the latest play under the table: as wide as the table (it never widens the widget), up to two lines */
+.play {
+  width: 0; min-width: 100%; box-sizing: border-box;
+  display: flex; align-items: flex-start; gap: .4em;
+  padding-top: .35em; border-top: 1px solid rgba(127, 127, 127, .3);
+  font-size: .78em; font-weight: 500; white-space: normal; line-height: 1.3;
+}
+.play .logo { width: 1.25em; height: 1.25em; margin: 0; flex: none; }
+.ptext {
+  flex: 1; opacity: .85;
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+}
+.pts { flex: none; font-weight: 700; color: #ffb020; }
+.bg-light .pts { color: #d9480f; }

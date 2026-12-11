@@ -5,6 +5,7 @@ use serde::Serialize;
 
 use crate::espn::{Game, State, Team};
 use crate::settings::Settings;
+use crate::track::TeamSide;
 
 pub fn t<'a>(lang: &str, key: &'a str) -> &'a str {
     let ko = lang == "ko";
@@ -19,9 +20,14 @@ pub fn t<'a>(lang: &str, key: &'a str) -> &'a str {
         "live" => if ko { "진행" } else { "live" },
         "tipoff" => if ko { "경기 시작" } else { "Tip-off" },
         "clutch" => if ko { "접전" } else { "Clutch time" },
+        "lead" => if ko { "역전" } else { "Lead change" },
+        "run" => if ko { "런" } else { "run" },
+        "leadNth" => if ko { "번째 리드 변경" } else { "lead change of the game" },
         "win" => if ko { "승리" } else { "win" },
         "menuWidget" => if ko { "위젯 보이기" } else { "Show widget" },
-        "menuLock" => if ko { "위젯 고정 (클릭 통과)" } else { "Lock widget (click-through)" },
+        "menuLock" => if ko { "위젯 위치 고정" } else { "Lock widget position" },
+        "back" => if ko { "목록" } else { "Games" },
+        "total" => if ko { "합계" } else { "T" },
         "menuTrayText" => if ko { "메뉴 막대에 점수 표시" } else { "Score in the menu bar" },
         "menuRefresh" => if ko { "지금 새로고침" } else { "Refresh now" },
         "menuSettings" => if ko { "설정…" } else { "Settings…" },
@@ -39,12 +45,16 @@ pub struct Side {
     pub score: Option<i64>,
     pub logo: String,
     pub logo_dark: String,
+    /// scored in the last few seconds (the widget lights up the score)
+    pub fresh: bool,
 }
 
 /// One game, as the widget draws it.
 #[derive(Serialize, Clone, Debug)]
 #[serde(rename_all = "camelCase")]
 pub struct Item {
+    /// ESPN game id (the widget sends it back when the game is picked)
+    pub id: String,
     /// "MIA 104 - 98 WSH"
     pub main: String,
     /// the two teams in the order of `main`, and what goes between them ("-", "@", "vs")
@@ -144,17 +154,33 @@ fn ordered<'a>(s: &Settings, g: &'a Game) -> (&'a Team, &'a Team, &'static str) 
     }
 }
 
-fn side(t: &Team, pre: bool) -> Side {
-    Side { abbr: t.abbr.clone(), score: if pre { None } else { Some(t.score) }, logo: t.logo.clone(), logo_dark: t.logo_dark.clone() }
+fn side(t: &Team, pre: bool, fresh: bool) -> Side {
+    Side { abbr: t.abbr.clone(), score: if pre { None } else { Some(t.score) }, logo: t.logo.clone(), logo_dark: t.logo_dark.clone(), fresh }
+}
+
+/// The team a side stands for.
+pub fn team_of(g: &Game, side: TeamSide) -> &Team {
+    match side {
+        TeamSide::Away => &g.away,
+        TeamSide::Home => &g.home,
+    }
 }
 
 fn item(s: &Settings, g: &Game) -> Item {
+    item_with(s, g, None)
+}
+
+/// `scored`: the team that just scored, if any.
+fn item_with(s: &Settings, g: &Game, scored: Option<TeamSide>) -> Item {
+    let scorer = scored.map(|x| team_of(g, x).abbr.as_str());
+    let fresh = |t: &Team| scorer == Some(t.abbr.as_str());
     let (badge, tone) = badge(s, g);
     let (a, b, joiner) = ordered(s, g);
     let pre = g.state == State::Pre;
     Item {
+        id: g.id.clone(),
         main: score_line(s, g),
-        sides: vec![side(a, pre), side(b, pre)],
+        sides: vec![side(a, pre, fresh(a)), side(b, pre, fresh(b))],
         joiner: joiner.into(),
         sub: status(&s.lang, g),
         badge,
@@ -176,7 +202,8 @@ fn fav_first<'a>(s: &Settings, games: impl Iterator<Item = &'a Game>) -> Vec<&'a
     fav
 }
 
-pub fn widget_items(s: &Settings, games: &[Game]) -> Vec<Item> {
+/// `scored(game)`: the team that scored in that game in the last few seconds.
+pub fn widget_items(s: &Settings, games: &[Game], scored: &dyn Fn(&Game) -> Option<TeamSide>) -> Vec<Item> {
     let live = || games.iter().filter(|g| g.state == State::In);
     let picked: Vec<&Game> = match s.widget_scope.as_str() {
         "favorite" => favorite_game(s, games).into_iter().collect(),
@@ -188,7 +215,11 @@ pub fn widget_items(s: &Settings, games: &[Game]) -> Vec<Item> {
             None => live().collect(),
         },
     };
-    picked.into_iter().take(s.widget_max.max(1) as usize).map(|g| item(s, g)).collect()
+    picked
+        .into_iter()
+        .take(s.widget_max.max(1) as usize)
+        .map(|g| item_with(s, g, if s.widget_flash { scored(g) } else { None }))
+        .collect()
 }
 
 /// How many live games the tray title cycles through (0 or 1 = no cycling).
@@ -343,4 +374,119 @@ pub fn alert_final(lang: &str, g: &Game) -> (String, String) {
         format!("{} · {} {} - {} {}", t(lang, "final"), g.away.abbr, g.away.score, g.home.score, g.home.abbr),
         format!("{} {}", w.name, t(lang, "win")),
     )
+}
+
+/// "역전 · MIA 88 - 86 WSH" / "4Q 3:12 · 3번째 리드 변경"
+pub fn alert_lead(lang: &str, g: &Game, to: TeamSide, nth: u32) -> (String, String) {
+    let _ = to;
+    let nth_txt = if lang == "ko" { format!("{nth}{}", t(lang, "leadNth")) } else { format!("{} {}", ordinal(nth), t(lang, "leadNth")) };
+    (
+        format!("{} · {} {} - {} {}", t(lang, "lead"), g.away.abbr, g.away.score, g.home.score, g.home.abbr),
+        format!("{} · {}", status(lang, g), nth_txt),
+    )
+}
+
+/// "MIA 8-0 런" / "MIA 98 - 90 WSH · 3Q 5:20"
+pub fn alert_run(lang: &str, g: &Game, side: TeamSide, points: i64) -> (String, String) {
+    (
+        format!("{} {}-0 {}", team_of(g, side).abbr, points, t(lang, "run")),
+        format!("{} {} - {} {} · {}", g.away.abbr, g.away.score, g.home.score, g.home.abbr, status(lang, g)),
+    )
+}
+
+fn ordinal(n: u32) -> String {
+    let suffix = match (n % 10, n % 100) {
+        (_, 11..=13) => "th",
+        (1, _) => "st",
+        (2, _) => "nd",
+        (3, _) => "rd",
+        _ => "th",
+    };
+    format!("{n}{suffix}")
+}
+
+// ---------- game detail (the widget's second screen) ----------
+
+/// One team's row in the quarter-by-quarter table.
+#[derive(Serialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct DetailTeam {
+    pub abbr: String,
+    pub name: String,
+    pub record: String,
+    pub logo: String,
+    pub logo_dark: String,
+    /// one cell per column; None = not played yet
+    pub periods: Vec<Option<i64>>,
+    /// None before tip-off
+    pub total: Option<i64>,
+    pub winner: bool,
+}
+
+#[derive(Serialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct Detail {
+    pub id: String,
+    /// column headers: "1Q" … "4Q", "OT", "2OT"
+    pub columns: Vec<String>,
+    /// index of the period being played (highlighted), if live
+    pub current: Option<usize>,
+    /// away on top, home below (as in a box score)
+    pub teams: Vec<DetailTeam>,
+    pub status: String,
+    pub live: bool,
+    pub clutch: bool,
+    pub back: String,
+    pub total: String,
+    /// the latest play, shown under the table while the game is on
+    pub play: Option<DetailPlay>,
+}
+
+#[derive(Serialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct DetailPlay {
+    pub text: String,
+    pub points: i64,
+    /// the team that made it ("" if none, e.g. "End of the 1st Quarter")
+    pub abbr: String,
+    pub logo: String,
+    pub logo_dark: String,
+}
+
+pub fn detail(s: &Settings, g: &Game) -> Detail {
+    let played = g.away.periods.len().max(g.home.periods.len()).max(g.period.max(0) as usize);
+    let n = played.max(4);
+    let columns = (1..=n as i64).map(period).collect();
+    let pre = g.state == State::Pre;
+    let row = |t: &Team, other: &Team| DetailTeam {
+        abbr: t.abbr.clone(),
+        name: t.name.clone(),
+        record: t.record.clone(),
+        logo: t.logo.clone(),
+        logo_dark: t.logo_dark.clone(),
+        periods: (0..n).map(|i| t.periods.get(i).copied()).collect(),
+        total: if pre { None } else { Some(t.score) },
+        winner: g.state == State::Post && t.score > other.score,
+    };
+    Detail {
+        id: g.id.clone(),
+        columns,
+        current: if g.state == State::In && g.period > 0 { Some(g.period as usize - 1) } else { None },
+        teams: vec![row(&g.away, &g.home), row(&g.home, &g.away)],
+        status: status(&s.lang, g),
+        live: g.state == State::In,
+        clutch: g.is_clutch(),
+        back: t(&s.lang, "back").into(),
+        total: t(&s.lang, "total").into(),
+        play: g.last_play.as_ref().filter(|_| g.state == State::In).map(|p| {
+            let team = p.team_id.as_deref().and_then(|id| g.team_by_id(id));
+            DetailPlay {
+                text: p.text.clone(),
+                points: p.points,
+                abbr: team.map(|t| t.abbr.clone()).unwrap_or_default(),
+                logo: team.map(|t| t.logo.clone()).unwrap_or_default(),
+                logo_dark: team.map(|t| t.logo_dark.clone()).unwrap_or_default(),
+            }
+        }),
+    }
 }

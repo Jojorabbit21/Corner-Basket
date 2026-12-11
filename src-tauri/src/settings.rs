@@ -34,6 +34,8 @@ pub struct Settings {
     pub widget_opacity: f64,
     pub widget_tone: bool, // color the margin green / red
     pub widget_badge: bool, // favorite team: margin as a colored pill (+6, W)
+    pub widget_flash: bool, // light up the score of the team that just scored
+    pub widget_click_through: bool, // clicks go to the window below (games can then be picked from the menu bar only)
     pub widget_teams: String, // "both" (logo + abbreviation) | "name" | "logo"
     pub widget_locked: bool, // click-through, can't be dragged
     pub widget_hide_idle: bool,
@@ -42,6 +44,8 @@ pub struct Settings {
     pub notify_start: bool,
     pub notify_clutch: bool,
     pub notify_final: bool,
+    pub notify_lead: bool, // lead changes
+    pub notify_run: bool,  // 8-0 runs
     pub notify_all: bool,
 }
 
@@ -72,12 +76,16 @@ impl Default for Settings {
             widget_opacity: 0.9,
             widget_tone: true,
             widget_badge: true,
+            widget_flash: true,
+            widget_click_through: false,
             widget_teams: "both".into(),
             widget_locked: true,
             widget_hide_idle: true,
             notify_start: true,
             notify_clutch: true,
             notify_final: true,
+            notify_lead: false,
+            notify_run: true,
             notify_all: false,
         }
     }

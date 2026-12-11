@@ -15,12 +15,18 @@ pub enum State {
 
 #[derive(Clone, Debug)]
 pub struct Team {
+    /// ESPN team id (plays name their team by id)
+    pub id: String,
     pub abbr: String,
     pub name: String,
     pub score: i64,
     /// ESPN logo URLs: for light backgrounds, and for dark ones
     pub logo: String,
     pub logo_dark: String,
+    /// points per period so far (1Q, 2Q, 3Q, 4Q, OT…)
+    pub periods: Vec<i64>,
+    /// season record, e.g. "5-17"
+    pub record: String,
 }
 
 #[derive(Clone, Debug)]
@@ -39,6 +45,24 @@ pub struct Game {
     pub end_of_period: bool,
     pub away: Team,
     pub home: Team,
+    /// the latest play-by-play line, while the game is on (ESPN's text, in English)
+    pub last_play: Option<Play>,
+}
+
+#[derive(Clone, Debug)]
+pub struct Play {
+    pub text: String,
+    /// points scored on the play (0, 1, 2, 3)
+    pub points: i64,
+    /// ESPN id of the team that made the play, if any
+    pub team_id: Option<String>,
+}
+
+impl Game {
+    /// The team with this ESPN id.
+    pub fn team_by_id(&self, id: &str) -> Option<&Team> {
+        [&self.away, &self.home].into_iter().find(|t| t.id == id)
+    }
 }
 
 impl Game {
@@ -85,11 +109,31 @@ fn parse_team(v: &Value) -> Team {
     let t = &v["team"];
     let abbr = t["abbreviation"].as_str().unwrap_or("").to_string();
     Team {
+        id: t["id"].as_str().unwrap_or("").to_string(),
         name: t["shortDisplayName"].as_str().or(t["name"].as_str()).unwrap_or(&abbr).to_string(),
         abbr,
         score: v["score"].as_str().and_then(|s| s.parse().ok()).or(v["score"].as_i64()).unwrap_or(0),
         logo: t["logo"].as_str().unwrap_or("").to_string(),
         logo_dark: t["logoDark"].as_str().or(t["logo"].as_str()).unwrap_or("").to_string(),
+        periods: {
+            let mut ls: Vec<(i64, i64)> = v["linescores"]
+                .as_array()
+                .map(|a| {
+                    a.iter()
+                        .enumerate()
+                        .map(|(i, l)| (l["period"].as_i64().unwrap_or(i as i64 + 1), l["value"].as_f64().unwrap_or(0.0) as i64))
+                        .collect()
+                })
+                .unwrap_or_default();
+            ls.sort_by_key(|(p, _)| *p);
+            ls.into_iter().map(|(_, pts)| pts).collect()
+        },
+        record: v["records"]
+            .as_array()
+            .and_then(|a| a.iter().find(|r| r["type"] == "total").or(a.first()))
+            .and_then(|r| r["summary"].as_str())
+            .unwrap_or("")
+            .to_string(),
     }
 }
 
@@ -123,5 +167,13 @@ fn parse_game(ev: &Value) -> Option<Game> {
         end_of_period: name == "STATUS_END_PERIOD",
         away: side("away")?,
         home: side("home")?,
+        last_play: {
+            let p = &comp["situation"]["lastPlay"];
+            p["text"].as_str().filter(|t| !t.is_empty()).map(|t| Play {
+                text: t.to_string(),
+                points: p["scoreValue"].as_i64().unwrap_or(0),
+                team_id: p["team"]["id"].as_str().map(String::from),
+            })
+        },
     })
 }

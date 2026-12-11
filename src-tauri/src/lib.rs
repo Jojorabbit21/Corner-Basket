@@ -6,6 +6,7 @@ mod espn;
 mod logos;
 mod settings;
 mod text;
+mod track;
 #[cfg(target_os = "macos")]
 mod tray_rich;
 
@@ -29,11 +30,8 @@ use text::{t, Item};
 const TRAY_ID: &str = "main";
 const ROTATE_EVERY: Duration = Duration::from_secs(6);
 
-#[derive(Clone, Copy, PartialEq)]
-struct Seen {
-    state: espn::State,
-    clutch_period: i64,
-}
+/// How long the widget lights up the score of the team that just scored.
+const FLASH_SECS: u64 = 10;
 
 #[derive(Default)]
 struct Core {
@@ -41,7 +39,10 @@ struct Core {
     games: Vec<Game>,
     updated: Option<chrono::DateTime<chrono::Local>>,
     error: Option<String>,
-    seen: HashMap<String, Seen>,
+    // per game: the last scores and what has happened, to tell what changed (see track.rs)
+    tracks: HashMap<String, track::Track>,
+    // the game picked in the widget (or the menu): its detail replaces the list
+    selected: Option<String>,
     rotate: usize,
     // set when the app moves the widget, so its Moved events are not taken for a drag
     placed_at: Option<Instant>,
@@ -61,6 +62,8 @@ struct Shared {
 #[serde(rename_all = "camelCase")]
 struct WidgetPayload {
     items: Vec<Item>,
+    /// the picked game, shown instead of the list
+    detail: Option<text::Detail>,
     empty: String,
     settings: Settings,
 }
@@ -136,14 +139,17 @@ fn render_widget(app: &AppHandle) {
     let (payload, show, locked) = {
         let core = shared.core.lock().unwrap();
         let s = &core.settings;
-        let items = text::widget_items(s, &core.games);
-        let show = s.widget && (!items.is_empty() || !s.widget_hide_idle);
+        let now = Instant::now();
+        let tracks = &core.tracks;
+        let items = text::widget_items(s, &core.games, &|g| tracks.get(&g.id).and_then(|t| t.scored_within(now, FLASH_SECS)));
+        let detail = core.selected.as_ref().and_then(|id| core.games.iter().find(|g| &g.id == id)).map(|g| text::detail(s, g));
+        let show = s.widget && (detail.is_some() || !items.is_empty() || !s.widget_hide_idle);
         let empty = if core.error.is_some() && core.games.is_empty() {
             t(&s.lang, "offline").to_string()
         } else {
             t(&s.lang, "noGames").to_string()
         };
-        (WidgetPayload { items, empty, settings: s.clone() }, show, s.widget_locked)
+        (WidgetPayload { items, detail, empty, settings: s.clone() }, show, s.widget_click_through)
     };
     let _ = win.set_ignore_cursor_events(locked);
     let _ = app.emit_to("widget", "render", payload);
@@ -231,7 +237,8 @@ fn build_menu(app: &AppHandle, m: &MenuModel) -> tauri::Result<Menu<tauri::Wry>>
         match logos {
             // enabled, so the logos draw in full color (nothing happens when clicked)
             Some(img) => owned.push(Box::new(IconMenuItem::with_id(app, id.as_str(), line, true, Some(img.clone()), None::<&str>)?)),
-            None => owned.push(Box::new(MenuItem::with_id(app, id.as_str(), line, false, None::<&str>)?)),
+            // a game opens its detail in the widget; "none" is just a label
+            None => owned.push(Box::new(MenuItem::with_id(app, id.as_str(), line, id != "none", None::<&str>)?)),
         }
     }
     if let Some(u) = &m.updated {
@@ -280,6 +287,16 @@ fn on_menu(app: &AppHandle, id: &str) {
         "refresh" => app.state::<Shared>().wake.notify_one(),
         "settings" => open_settings(app),
         "quit" => app.exit(0),
+        // a game in the menu: show it in the widget (again to go back to the list)
+        id if id.starts_with("g-") => {
+            let id = id.trim_start_matches("g-").to_string();
+            {
+                let shared = app.state::<Shared>();
+                let mut core = shared.core.lock().unwrap();
+                core.selected = if core.selected.as_deref() == Some(id.as_str()) { None } else { Some(id) };
+            }
+            render_widget(app);
+        }
         _ => {}
     }
 }
@@ -296,33 +313,41 @@ fn open_settings(app: &AppHandle) {
 
 // ---------- alerts ----------
 
+/// Compare this poll with the last one and send the alerts that are turned on.
 fn notify(app: &AppHandle, games: &[Game]) {
+    use track::Event;
     let shared = app.state::<Shared>();
     let mut core = shared.core.lock().unwrap();
     let s = core.settings.clone();
+    let now = Instant::now();
     let mut next = HashMap::new();
     let mut out: Vec<(String, String)> = Vec::new();
     for g in games {
-        let clutch = g.is_clutch();
-        let prev = core.seen.get(&g.id).copied();
-        let clutch_period = if clutch { g.period } else { prev.map(|p| p.clutch_period).unwrap_or(0) };
-        next.insert(g.id.clone(), Seen { state: g.state, clutch_period });
         // first sighting: remember it, don't alert about what already happened
-        let Some(prev) = prev else { continue };
-        if !s.notify_all && !g.has_team(&s.favorite) {
+        let Some(prev) = core.tracks.get(&g.id) else {
+            next.insert(g.id.clone(), track::Track::first(g));
             continue;
+        };
+        let (t, events) = track::diff(prev, g, now);
+        let mine = s.notify_all || g.has_team(&s.favorite);
+        if mine {
+            for e in &events {
+                match e {
+                    Event::Tipoff if s.notify_start => out.push(text::alert_start(&s.lang, g)),
+                    Event::Clutch if s.notify_clutch => out.push(text::alert_clutch(&s.lang, g)),
+                    Event::Final if s.notify_final => out.push(text::alert_final(&s.lang, g)),
+                    Event::LeadChange { to } if s.notify_lead => out.push(text::alert_lead(&s.lang, g, *to, t.lead_changes)),
+                    Event::Run { side, points } if s.notify_run && g.state == espn::State::In => {
+                        out.push(text::alert_run(&s.lang, g, *side, *points))
+                    }
+                    _ => {}
+                }
+            }
         }
-        if s.notify_start && prev.state == espn::State::Pre && g.state == espn::State::In {
-            out.push(text::alert_start(&s.lang, g));
-        }
-        if s.notify_clutch && clutch && prev.clutch_period != g.period {
-            out.push(text::alert_clutch(&s.lang, g));
-        }
-        if s.notify_final && prev.state != espn::State::Post && g.state == espn::State::Post {
-            out.push(text::alert_final(&s.lang, g));
-        }
+        next.insert(g.id.clone(), t);
     }
-    core.seen = next;
+    // games gone from the scoreboard (yesterday's) are dropped
+    core.tracks = next;
     drop(core);
     for (title, body) in out {
         let _ = app.notification().builder().title(title).body(body).show();
@@ -458,6 +483,13 @@ fn widget_size(app: AppHandle, width: f64, height: f64) {
     }
 }
 
+/// The widget's list was clicked (Some = open that game's detail, None = back to the list).
+#[tauri::command]
+fn select_game(app: AppHandle, state: tauri::State<Shared>, id: Option<String>) {
+    state.core.lock().unwrap().selected = id;
+    render_widget(&app);
+}
+
 #[tauri::command]
 fn widget_ready(app: AppHandle) {
     render_widget(&app);
@@ -487,6 +519,7 @@ pub fn run() {
             refresh_now,
             widget_size,
             widget_ready,
+            select_game,
             reset_position
         ])
         .setup(|app| {
