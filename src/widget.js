@@ -34,10 +34,9 @@ function render({ items, empty, settings: s }) {
       }).join("")
     : `<div class="row empty">${esc(empty)}</div>`;
 
-  requestAnimationFrame(() => {
-    const r = box.getBoundingClientRect();
-    invoke("widget_size", { width: r.width, height: r.height });
-  });
+  // measure right away: requestAnimationFrame does not fire while the window is hidden or covered
+  const r = box.getBoundingClientRect();
+  invoke("widget_size", { width: r.width, height: r.height });
 }
 
 // drag to move while unlocked (when locked, clicks pass through to the window below)
@@ -45,5 +44,5 @@ box.addEventListener("mousedown", (e) => {
   if (!locked && e.button === 0) getCurrentWindow().startDragging();
 });
 
-listen("render", (e) => render(e.payload));
-invoke("widget_ready");
+// ask for the first render only once the listener is in place
+listen("render", (e) => render(e.payload)).then(() => invoke("widget_ready"));

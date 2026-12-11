@@ -135,30 +135,51 @@ fn place_widget(app: &AppHandle, win: &WebviewWindow, w: f64, h: f64) {
 
 // ---------- tray menu ----------
 
-fn build_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
+/// Menu text, worked out under the lock. Building the menu itself has to wait for the main thread,
+/// so it must never happen while the lock is held (the main thread may be waiting for the lock).
+struct MenuModel {
+    lang: String,
+    lines: Vec<(String, String)>, // (id, text)
+    updated: Option<String>,
+    widget: bool,
+    locked: bool,
+    tray_text: bool,
+}
+
+fn menu_model(app: &AppHandle) -> MenuModel {
     let shared = app.state::<Shared>();
     let core = shared.core.lock().unwrap();
     let s = &core.settings;
     let lang = s.lang.as_str();
-
-    let mut owned: Vec<Box<dyn IsMenuItem<tauri::Wry>>> = Vec::new();
-    if core.games.is_empty() {
+    let mut lines: Vec<(String, String)> = core.games.iter().map(|g| (format!("g-{}", g.id), text::menu_line(s, g))).collect();
+    if lines.is_empty() {
         let label = if core.error.is_some() { t(lang, "offline") } else { t(lang, "noGamesToday") };
-        owned.push(Box::new(MenuItem::with_id(app, "none", label, false, None::<&str>)?));
+        lines.push(("none".into(), label.into()));
     }
-    for g in &core.games {
-        let line = text::menu_line(s, g);
-        owned.push(Box::new(MenuItem::with_id(app, format!("g-{}", g.id), line, false, None::<&str>)?));
+    MenuModel {
+        lang: s.lang.clone(),
+        lines,
+        updated: core.updated.map(|u| format!("{} {}", t(lang, "updated"), text::clock_time(lang, &u))),
+        widget: s.widget,
+        locked: s.widget_locked,
+        tray_text: s.tray_text,
     }
-    if let Some(u) = core.updated {
-        let label = format!("{} {}", t(lang, "updated"), text::clock_time(lang, &u));
+}
+
+fn build_menu(app: &AppHandle, m: &MenuModel) -> tauri::Result<Menu<tauri::Wry>> {
+    let lang = m.lang.as_str();
+    let mut owned: Vec<Box<dyn IsMenuItem<tauri::Wry>>> = Vec::new();
+    for (id, line) in &m.lines {
+        owned.push(Box::new(MenuItem::with_id(app, id.as_str(), line, false, None::<&str>)?));
+    }
+    if let Some(u) = &m.updated {
         owned.push(Box::new(PredefinedMenuItem::separator(app)?));
-        owned.push(Box::new(MenuItem::with_id(app, "updated", label, false, None::<&str>)?));
+        owned.push(Box::new(MenuItem::with_id(app, "updated", u, false, None::<&str>)?));
     }
     owned.push(Box::new(PredefinedMenuItem::separator(app)?));
-    owned.push(Box::new(CheckMenuItem::with_id(app, "widget", t(lang, "menuWidget"), true, s.widget, None::<&str>)?));
-    owned.push(Box::new(CheckMenuItem::with_id(app, "lock", t(lang, "menuLock"), s.widget, s.widget_locked, None::<&str>)?));
-    owned.push(Box::new(CheckMenuItem::with_id(app, "traytext", t(lang, "menuTrayText"), true, s.tray_text, None::<&str>)?));
+    owned.push(Box::new(CheckMenuItem::with_id(app, "widget", t(lang, "menuWidget"), true, m.widget, None::<&str>)?));
+    owned.push(Box::new(CheckMenuItem::with_id(app, "lock", t(lang, "menuLock"), m.widget, m.locked, None::<&str>)?));
+    owned.push(Box::new(CheckMenuItem::with_id(app, "traytext", t(lang, "menuTrayText"), true, m.tray_text, None::<&str>)?));
     owned.push(Box::new(PredefinedMenuItem::separator(app)?));
     owned.push(Box::new(MenuItem::with_id(app, "refresh", t(lang, "menuRefresh"), true, Some("CmdOrCtrl+R"))?));
     owned.push(Box::new(MenuItem::with_id(app, "settings", t(lang, "menuSettings"), true, Some("CmdOrCtrl+,"))?));
@@ -170,7 +191,8 @@ fn build_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
 }
 
 fn refresh_menu(app: &AppHandle) {
-    if let (Some(tray), Ok(menu)) = (app.tray_by_id(TRAY_ID), build_menu(app)) {
+    let model = menu_model(app);
+    if let (Some(tray), Ok(menu)) = (app.tray_by_id(TRAY_ID), build_menu(app, &model)) {
         let _ = tray.set_menu(Some(menu));
     }
 }
@@ -418,7 +440,7 @@ pub fn run() {
                 wake: Arc::new(Notify::new()),
             });
 
-            let menu = build_menu(&handle)?;
+            let menu = build_menu(&handle, &menu_model(&handle))?;
             TrayIconBuilder::with_id(TRAY_ID)
                 .icon_templated(Image::from_bytes(include_bytes!("../icons/tray.png"))?)
                 .tooltip("Corner Basket")
