@@ -445,6 +445,8 @@ pub struct DetailTeam {
     /// None before tip-off
     pub total: Option<i64>,
     pub winner: bool,
+    /// points just scored (the widget floats a "+3" chip up from the total), 0 if none
+    pub gain: i64,
 }
 
 #[derive(Serialize, Clone, Debug)]
@@ -477,12 +479,15 @@ pub struct DetailPlay {
     pub logo_dark: String,
 }
 
-pub fn detail(s: &Settings, g: &Game) -> Detail {
+/// `gain`: points each team (away, home) scored in the latest change, if it was a moment ago.
+pub fn detail(s: &Settings, g: &Game, gain: Option<(i64, i64)>) -> Detail {
+    let (ga, gh) = gain.unwrap_or((0, 0));
     let played = g.away.periods.len().max(g.home.periods.len()).max(g.period.max(0) as usize);
     let n = played.max(4);
     let columns = (1..=n as i64).map(period).collect();
     let pre = g.state == State::Pre;
-    let row = |t: &Team, other: &Team| DetailTeam {
+    let row = |t: &Team, other: &Team, gain: i64| DetailTeam {
+        gain,
         abbr: t.abbr.clone(),
         name: t.name.clone(),
         record: t.record.clone(),
@@ -496,7 +501,7 @@ pub fn detail(s: &Settings, g: &Game) -> Detail {
         id: g.id.clone(),
         columns,
         current: if g.state == State::In && g.period > 0 { Some(g.period as usize - 1) } else { None },
-        teams: vec![row(&g.away, &g.home), row(&g.home, &g.away)],
+        teams: vec![row(&g.away, &g.home, ga), row(&g.home, &g.away, gh)],
         status: status(&s.lang, g),
         live: g.state == State::In,
         clutch: g.is_clutch(),

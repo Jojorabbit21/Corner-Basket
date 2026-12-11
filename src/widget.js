@@ -30,6 +30,9 @@ function matchup(it, s) {
 // one team's logo for the current backdrop
 const logoOf = (t, s) => (s.widgetBackground !== "light" ? t.logoDark || t.logo : t.logo);
 
+// "+3" floating up from a team's total when it has just scored (plays once per render)
+const chip = (gain) => (gain > 0 ? `<span class="chip">+${gain}</span>` : "");
+
 // the picked game: header, then points per quarter
 function detailView(d, s) {
   const cell = (v, i) => `<td class="${i === d.current ? "cur" : ""}">${v == null ? "–" : v}</td>`;
@@ -40,7 +43,7 @@ function detailView(d, s) {
     const rec = t.record ? `<span class="rec">${esc(t.record)}</span>` : "";
     return `<tr class="${t.winner ? "win" : ""}"><td class="tm"><div class="tmw"><span class="team">${logo}${esc(t.abbr)}</span>${rec}</div></td>`
       + t.periods.map(cell).join("")
-      + `<td class="tot">${t.total == null ? "–" : t.total}</td></tr>`;
+      + `<td class="tot">${t.total == null ? "–" : t.total}${chip(t.gain)}</td></tr>`;
   };
   return `<div class="detail${d.clutch ? " clutch" : ""}">
     <div class="dhead"><span class="back">‹ ${esc(d.back)}</span><span class="dstatus${d.live ? " live" : ""}">${esc(d.status)}</span></div>

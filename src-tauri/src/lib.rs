@@ -155,7 +155,9 @@ fn render_widget(app: &AppHandle) {
         let now = Instant::now();
         let tracks = &core.tracks;
         let items = text::widget_items(s, &core.games, &|g| tracks.get(&g.id).and_then(|t| t.scored_within(now, FLASH_SECS)));
-        let detail = core.selected.as_ref().and_then(|id| core.games.iter().find(|g| &g.id == id)).map(|g| text::detail(s, g));
+        let detail = core.selected.as_ref().and_then(|id| core.games.iter().find(|g| &g.id == id)).map(|g| {
+            text::detail(s, g, core.tracks.get(&g.id).and_then(|t| t.gain_within(Instant::now(), FLASH_SECS)))
+        });
         let show = s.widget && (detail.is_some() || !items.is_empty() || !s.widget_hide_idle);
         let empty = if core.error.is_some() && core.games.is_empty() {
             t(&s.lang, "offline").to_string()

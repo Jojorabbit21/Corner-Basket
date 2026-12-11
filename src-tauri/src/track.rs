@@ -46,6 +46,8 @@ pub struct Track {
     pub run_alerted: bool,
     /// the team that scored in the latest change, and when we saw it (for the widget highlight)
     pub last_score: Option<(TeamSide, Instant)>,
+    /// points each team (away, home) added in that same change, e.g. (0, 3)
+    pub last_gain: (i64, i64),
 }
 
 fn leader(away: i64, home: i64) -> Option<TeamSide> {
@@ -70,12 +72,18 @@ impl Track {
             run: None,
             run_alerted: false,
             last_score: None,
+            last_gain: (0, 0),
         }
     }
 
     /// The team that scored within `secs` seconds of `now`.
     pub fn scored_within(&self, now: Instant, secs: u64) -> Option<TeamSide> {
         self.last_score.filter(|(_, at)| now.duration_since(*at).as_secs() < secs).map(|(side, _)| side)
+    }
+
+    /// Points each team (away, home) added in the latest change, if it was within `secs` seconds of `now`.
+    pub fn gain_within(&self, now: Instant, secs: u64) -> Option<(i64, i64)> {
+        self.last_score.filter(|(_, at)| now.duration_since(*at).as_secs() < secs).map(|_| self.last_gain)
     }
 }
 
@@ -116,6 +124,7 @@ pub fn diff(prev: &Track, g: &Game, now: Instant) -> (Track, Vec<Event>) {
         if dh > 0 {
             events.push(Event::Scored { side: TeamSide::Home, points: dh });
         }
+        next.last_gain = (da, dh);
         next.last_score = Some((scored.map(|(s, _)| s).unwrap_or(if da >= dh { TeamSide::Away } else { TeamSide::Home }), now));
 
         // runs: points one team scores while the other scores none
@@ -303,5 +312,7 @@ mod tests {
         let (t, _) = diff(&t, &game(State::In, 1, 580.0, 0, 2), now);
         assert_eq!(t.scored_within(now, 10), Some(Home));
         assert_eq!(t.scored_within(now + std::time::Duration::from_secs(11), 10), None);
+        assert_eq!(t.gain_within(now, 10), Some((0, 2)));
+        assert_eq!(t.gain_within(now + std::time::Duration::from_secs(11), 10), None);
     }
 }
