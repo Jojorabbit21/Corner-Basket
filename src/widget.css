@@ -1,0 +1,39 @@
+/* The widget is a transparent, borderless window: only the text (and an optional backdrop) shows. */
+html, body { margin: 0; padding: 0; background: transparent; overflow: hidden; user-select: none; -webkit-user-select: none; cursor: default; }
+#box {
+  display: inline-flex; flex-direction: column; gap: calc(var(--size) * .35);
+  padding: 6px 10px; border-radius: 10px; white-space: nowrap;
+  font-family: var(--font); font-size: var(--size); font-weight: var(--weight); line-height: 1.25;
+  color: var(--color); opacity: var(--opacity);
+  font-variant-numeric: tabular-nums;
+}
+.f-system { --font: -apple-system, BlinkMacSystemFont, "Segoe UI", "Apple SD Gothic Neo", "Malgun Gothic", sans-serif; }
+.f-mono { --font: "SF Mono", Menlo, Consolas, "D2Coding", monospace; }
+.f-rounded { --font: ui-rounded, "SF Pro Rounded", -apple-system, "Segoe UI", "Apple SD Gothic Neo", sans-serif; }
+
+/* backdrops */
+.bg-shadow #box { text-shadow: 0 1px 2px rgba(0,0,0,.85), 0 0 6px rgba(0,0,0,.55); }
+.bg-dark #box { background: rgba(20, 22, 26, .72); }
+.bg-light #box { background: rgba(255, 255, 255, .82); }
+/* unlocked: a dashed outline so it is clear the widget can be dragged */
+.unlocked #box { outline: 1px dashed rgba(127,127,127,.8); outline-offset: -1px; cursor: grab; }
+.bg-none.unlocked #box, .bg-shadow.unlocked #box { background: rgba(127,127,127,.18); }
+
+.row { display: flex; align-items: center; gap: .5em; }
+.two .row { flex-direction: column; align-items: flex-start; gap: .05em; }
+.sub { opacity: .75; }
+.two .sub { font-size: .82em; }
+.sep { opacity: .5; }
+.two .sep { display: none; }
+
+.badge {
+  display: inline-block; min-width: 1.7em; padding: .02em .35em; border-radius: .3em; text-align: center;
+  font-weight: 700; font-size: .9em; color: #fff; background: #6e7681; text-shadow: none;
+}
+.tone .badge.up { background: #238636; }
+.tone .badge.down { background: #da3633; }
+.two .head { display: flex; align-items: center; gap: .5em; }
+
+.clutch .main { animation: pulse 1.6s ease-in-out infinite; }
+@keyframes pulse { 50% { opacity: .55; } }
+.empty { opacity: .7; }

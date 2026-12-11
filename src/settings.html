@@ -1,0 +1,105 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>Corner Basket</title>
+  <link rel="stylesheet" href="settings.css">
+</head>
+<body>
+  <header>
+    <img src="icon.png" alt="">
+    <div><h1>Corner Basket</h1><p data-t="tagline"></p></div>
+  </header>
+
+  <form id="f" autocomplete="off">
+    <section>
+      <h2 data-t="general"></h2>
+      <label class="row"><span data-t="lang"></span>
+        <select name="lang"><option value="ko">한국어</option><option value="en">English</option></select></label>
+      <label class="row"><span data-t="favorite"></span><select name="favorite" id="teams"></select></label>
+      <label class="row"><span data-t="refresh"></span>
+        <select name="refreshSecs" data-num>
+          <option value="10">10s</option><option value="20">20s</option><option value="30">30s</option><option value="60">60s</option>
+        </select></label>
+      <label class="row"><span data-t="autostart"></span><input type="checkbox" name="autostart"></label>
+    </section>
+
+    <section>
+      <h2 data-t="tray"></h2>
+      <label class="row"><span data-t="trayText"></span><input type="checkbox" name="trayText"></label>
+      <div class="row"><span data-t="trayFormat"></span>
+        <div class="seg" data-name="trayFormat">
+          <button type="button" value="full">MIA 104 - 98 WSH · 4Q 2:31</button>
+          <button type="button" value="short">MIA +6 · 4Q 2:31</button>
+          <button type="button" value="margin">+6</button>
+        </div></div>
+    </section>
+
+    <section>
+      <h2 data-t="widget"></h2>
+      <label class="row"><span data-t="widgetOn"></span><input type="checkbox" name="widget"></label>
+      <label class="row"><span data-t="scope"></span>
+        <select name="widgetScope">
+          <option value="auto" data-t="scopeAuto"></option><option value="favorite" data-t="scopeFav"></option>
+          <option value="live" data-t="scopeLive"></option><option value="all" data-t="scopeAll"></option>
+        </select></label>
+      <label class="row"><span data-t="max"></span>
+        <select name="widgetMax" data-num><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option><option>8</option><option>15</option></select></label>
+      <div class="row"><span data-t="layout"></span>
+        <div class="seg" data-name="widgetLayout">
+          <button type="button" value="one" data-t="layoutOne"></button>
+          <button type="button" value="two" data-t="layoutTwo"></button>
+        </div></div>
+      <div class="row"><span data-t="position"></span>
+        <div class="corners" data-name="widgetPosition">
+          <button type="button" value="top-left" title="↖">↖</button><button type="button" value="top-right" title="↗">↗</button>
+          <button type="button" value="bottom-left" title="↙">↙</button><button type="button" value="bottom-right" title="↘">↘</button>
+        </div></div>
+      <p class="hint" data-t="positionHint"></p>
+      <label class="row"><span data-t="margin"></span><span class="rng"><input type="range" name="widgetMargin" min="0" max="80" step="2" data-num><output></output></span></label>
+      <label class="row"><span data-t="locked"></span><input type="checkbox" name="widgetLocked"></label>
+      <label class="row"><span data-t="hideIdle"></span><input type="checkbox" name="widgetHideIdle"></label>
+
+      <h3 data-t="look"></h3>
+      <label class="row"><span data-t="font"></span>
+        <select name="widgetFont"><option value="system" data-t="fontSystem"></option><option value="rounded" data-t="fontRounded"></option><option value="mono" data-t="fontMono"></option></select></label>
+      <label class="row"><span data-t="size"></span><span class="rng"><input type="range" name="widgetSize" min="10" max="36" data-num><output></output></span></label>
+      <label class="row"><span data-t="bold"></span><input type="checkbox" name="widgetBold"></label>
+      <div class="row"><span data-t="color"></span>
+        <span class="colors">
+          <input type="color" name="widgetColor">
+          <button type="button" class="sw" data-color="#ffffff" style="background:#fff"></button>
+          <button type="button" class="sw" data-color="#1f1f1f" style="background:#1f1f1f"></button>
+          <button type="button" class="sw" data-color="#ffb020" style="background:#ffb020"></button>
+          <button type="button" class="sw" data-color="#5ee38a" style="background:#5ee38a"></button>
+          <button type="button" class="sw" data-color="#7fb8ff" style="background:#7fb8ff"></button>
+        </span></div>
+      <div class="row"><span data-t="background"></span>
+        <div class="seg" data-name="widgetBackground">
+          <button type="button" value="none" data-t="bgNone"></button>
+          <button type="button" value="shadow" data-t="bgShadow"></button>
+          <button type="button" value="dark" data-t="bgDark"></button>
+          <button type="button" value="light" data-t="bgLight"></button>
+        </div></div>
+      <label class="row"><span data-t="opacity"></span><span class="rng"><input type="range" name="widgetOpacity" min="0.2" max="1" step="0.05" data-num><output></output></span></label>
+      <label class="row"><span data-t="badge"></span><input type="checkbox" name="widgetBadge"></label>
+      <label class="row"><span data-t="tone"></span><input type="checkbox" name="widgetTone"></label>
+    </section>
+
+    <section>
+      <h2 data-t="alerts"></h2>
+      <label class="row"><span data-t="nStart"></span><input type="checkbox" name="notifyStart"></label>
+      <label class="row"><span data-t="nClutch"></span><input type="checkbox" name="notifyClutch"></label>
+      <label class="row"><span data-t="nFinal"></span><input type="checkbox" name="notifyFinal"></label>
+      <label class="row"><span data-t="nAll"></span><input type="checkbox" name="notifyAll"></label>
+    </section>
+  </form>
+
+  <footer>
+    <span id="status"></span>
+    <button type="button" id="refresh" data-t="refreshNow"></button>
+  </footer>
+  <p class="legal" data-t="legal"></p>
+  <script src="settings.js"></script>
+</body>
+</html>
