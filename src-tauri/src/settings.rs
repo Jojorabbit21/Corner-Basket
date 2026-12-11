@@ -15,6 +15,7 @@ pub struct Settings {
     // menu bar
     pub tray_text: bool,
     pub tray_format: String, // "full" | "short" | "margin"
+    pub tray_teams: String,  // "both" (logos as the icon + abbreviations) | "name" | "logo"
 
     // floating widget
     pub widget: bool,
@@ -33,6 +34,7 @@ pub struct Settings {
     pub widget_opacity: f64,
     pub widget_tone: bool, // color the margin green / red
     pub widget_badge: bool, // favorite team: margin as a colored pill (+6, W)
+    pub widget_teams: String, // "both" (logo + abbreviation) | "name" | "logo"
     pub widget_locked: bool, // click-through, can't be dragged
     pub widget_hide_idle: bool,
 
@@ -53,6 +55,7 @@ impl Default for Settings {
             autostart: false,
             tray_text: true,
             tray_format: "full".into(),
+            tray_teams: "both".into(),
             widget: true,
             widget_scope: "auto".into(),
             widget_max: 3,
@@ -69,6 +72,7 @@ impl Default for Settings {
             widget_opacity: 0.9,
             widget_tone: true,
             widget_badge: true,
+            widget_teams: "both".into(),
             widget_locked: true,
             widget_hide_idle: true,
             notify_start: true,

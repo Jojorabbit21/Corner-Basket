@@ -3,8 +3,11 @@
 // the tray title and menu, alerts and settings. The widget window only draws what it is sent.
 
 mod espn;
+mod logos;
 mod settings;
 mod text;
+#[cfg(target_os = "macos")]
+mod tray_rich;
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
@@ -12,7 +15,7 @@ use std::time::{Duration, Instant};
 
 use serde::Serialize;
 use tauri::image::Image;
-use tauri::menu::{CheckMenuItem, IsMenuItem, Menu, MenuItem, PredefinedMenuItem};
+use tauri::menu::{CheckMenuItem, IconMenuItem, IsMenuItem, Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::TrayIconBuilder;
 use tauri::{AppHandle, Emitter, LogicalPosition, LogicalSize, Manager, WebviewWindow, WindowEvent};
 use tauri_plugin_autostart::{MacosLauncher, ManagerExt};
@@ -43,11 +46,14 @@ struct Core {
     // set when the app moves the widget, so its Moved events are not taken for a drag
     placed_at: Option<Instant>,
     drag_seq: u64,
+    // which logos the tray icon shows now ("" = the app icon), to skip redundant updates
+    tray_icon: Option<String>,
 }
 
 struct Shared {
     core: Mutex<Core>,
     wake: Arc<Notify>,
+    logos: logos::Logos,
 }
 
 /// What the widget window draws.
@@ -68,17 +74,60 @@ fn render_all(app: &AppHandle) {
 
 fn render_tray(app: &AppHandle) {
     let shared = app.state::<Shared>();
-    let title = {
+    let view = {
         let core = shared.core.lock().unwrap();
         if core.settings.tray_text {
-            text::tray_title(&core.settings, &core.games, core.rotate)
+            text::tray_view(&core.settings, &core.games, core.rotate, &|a| shared.logos.has(a))
         } else {
-            String::new()
+            text::TrayView { title: String::new(), segs: vec![] }
         }
     };
-    if let Some(tray) = app.tray_by_id(TRAY_ID) {
-        let _ = tray.set_title(if title.is_empty() { None } else { Some(title.as_str()) });
+    let Some(tray) = app.tray_by_id(TRAY_ID) else { return };
+
+    // logos inside the line ("[logo] 104 - 98 [logo] · 4Q") replace the app icon; otherwise the
+    // basketball icon with plain text
+    let rich = cfg!(target_os = "macos") && view.has_logos();
+    let key = if rich { "rich" } else { "plain" };
+    let changed = {
+        let mut core = shared.core.lock().unwrap();
+        let changed = core.tray_icon.as_deref() != Some(key);
+        core.tray_icon = Some(key.to_string());
+        changed
+    };
+    if changed {
+        if rich {
+            let _ = tray.set_icon(None);
+        } else if let Ok(img) = Image::from_bytes(include_bytes!("../icons/tray.png")) {
+            let _ = tray.set_icon_templated(Some(img));
+        }
     }
+
+    #[cfg(target_os = "macos")]
+    if rich {
+        let pieces: Vec<tray_rich::Piece> = view
+            .segs
+            .iter()
+            .enumerate()
+            .flat_map(|(i, seg)| {
+                let mut v = Vec::new();
+                if i > 0 {
+                    v.push(tray_rich::Piece::Text(" ".into()));
+                }
+                match seg {
+                    text::Seg::Text(t) => v.push(tray_rich::Piece::Text(t.clone())),
+                    text::Seg::Logo(a) => {
+                        if let Some(png) = shared.logos.png(a) {
+                            v.push(tray_rich::Piece::Image(png));
+                        }
+                    }
+                }
+                v
+            })
+            .collect();
+        let _ = tray.with_inner_tray_icon(move |inner| tray_rich::apply(inner, &pieces));
+        return;
+    }
+    let _ = tray.set_title(if view.title.is_empty() { None } else { Some(view.title.as_str()) });
 }
 
 fn render_widget(app: &AppHandle) {
@@ -139,7 +188,7 @@ fn place_widget(app: &AppHandle, win: &WebviewWindow, w: f64, h: f64) {
 /// so it must never happen while the lock is held (the main thread may be waiting for the lock).
 struct MenuModel {
     lang: String,
-    lines: Vec<(String, String)>, // (id, text)
+    lines: Vec<(String, String, Option<Image<'static>>)>, // (id, text, logos)
     updated: Option<String>,
     widget: bool,
     locked: bool,
@@ -148,18 +197,27 @@ struct MenuModel {
 
 fn menu_model(app: &AppHandle) -> MenuModel {
     let shared = app.state::<Shared>();
-    let core = shared.core.lock().unwrap();
-    let s = &core.settings;
+    let (s, games, error, updated) = {
+        let core = shared.core.lock().unwrap();
+        (core.settings.clone(), core.games.clone(), core.error.is_some(), core.updated)
+    };
     let lang = s.lang.as_str();
-    let mut lines: Vec<(String, String)> = core.games.iter().map(|g| (format!("g-{}", g.id), text::menu_line(s, g))).collect();
+    let mut lines: Vec<(String, String, Option<Image<'static>>)> = games
+        .iter()
+        .map(|g| {
+            let logos = if s.tray_teams == "name" { None } else { shared.logos.strip(&text::game_abbrs(&s, g)) };
+            let names = !(s.tray_teams == "logo" && logos.is_some());
+            (format!("g-{}", g.id), text::menu_line(&s, g, names), logos)
+        })
+        .collect();
     if lines.is_empty() {
-        let label = if core.error.is_some() { t(lang, "offline") } else { t(lang, "noGamesToday") };
-        lines.push(("none".into(), label.into()));
+        let label = if error { t(lang, "offline") } else { t(lang, "noGamesToday") };
+        lines.push(("none".into(), label.into(), None));
     }
     MenuModel {
         lang: s.lang.clone(),
         lines,
-        updated: core.updated.map(|u| format!("{} {}", t(lang, "updated"), text::clock_time(lang, &u))),
+        updated: updated.map(|u| format!("{} {}", t(lang, "updated"), text::clock_time(lang, &u))),
         widget: s.widget,
         locked: s.widget_locked,
         tray_text: s.tray_text,
@@ -169,8 +227,12 @@ fn menu_model(app: &AppHandle) -> MenuModel {
 fn build_menu(app: &AppHandle, m: &MenuModel) -> tauri::Result<Menu<tauri::Wry>> {
     let lang = m.lang.as_str();
     let mut owned: Vec<Box<dyn IsMenuItem<tauri::Wry>>> = Vec::new();
-    for (id, line) in &m.lines {
-        owned.push(Box::new(MenuItem::with_id(app, id.as_str(), line, false, None::<&str>)?));
+    for (id, line, logos) in &m.lines {
+        match logos {
+            // enabled, so the logos draw in full color (nothing happens when clicked)
+            Some(img) => owned.push(Box::new(IconMenuItem::with_id(app, id.as_str(), line, true, Some(img.clone()), None::<&str>)?)),
+            None => owned.push(Box::new(MenuItem::with_id(app, id.as_str(), line, false, None::<&str>)?)),
+        }
     }
     if let Some(u) = &m.updated {
         owned.push(Box::new(PredefinedMenuItem::separator(app)?));
@@ -294,6 +356,9 @@ fn start_polling(app: AppHandle) {
             };
             if let Ok(games) = &result {
                 notify(&app, games);
+                let teams: Vec<(String, String)> =
+                    games.iter().flat_map(|g| [&g.away, &g.home]).map(|t| (t.abbr.clone(), t.logo.clone())).collect();
+                app.state::<Shared>().logos.fetch_missing(&client, teams).await;
             }
             render_all(&app);
             refresh_menu(&app);
@@ -438,6 +503,7 @@ pub fn run() {
             app.manage(Shared {
                 core: Mutex::new(Core { settings: s, ..Default::default() }),
                 wake: Arc::new(Notify::new()),
+                logos: logos::Logos::default(),
             });
 
             let menu = build_menu(&handle, &menu_model(&handle))?;

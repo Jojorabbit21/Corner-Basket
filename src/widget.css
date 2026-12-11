@@ -37,3 +37,10 @@ html, body { margin: 0; padding: 0; background: transparent; overflow: hidden; u
 .clutch .main { animation: pulse 1.6s ease-in-out infinite; }
 @keyframes pulse { 50% { opacity: .55; } }
 .empty { opacity: .7; }
+
+/* team logos: about the height of a capital letter, a touch larger */
+.team { display: inline-flex; align-items: center; gap: .25em; }
+.logo { width: 1.3em; height: 1.3em; object-fit: contain; margin: -.15em 0; }
+.bg-shadow .logo, .bg-none .logo { filter: drop-shadow(0 1px 1.5px rgba(0,0,0,.6)); }
+.joiner { opacity: .7; }
+.main { display: inline-flex; align-items: center; gap: .3em; }

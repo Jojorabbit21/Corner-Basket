@@ -18,6 +18,9 @@ pub struct Team {
     pub abbr: String,
     pub name: String,
     pub score: i64,
+    /// ESPN logo URLs: for light backgrounds, and for dark ones
+    pub logo: String,
+    pub logo_dark: String,
 }
 
 #[derive(Clone, Debug)]
@@ -85,6 +88,8 @@ fn parse_team(v: &Value) -> Team {
         name: t["shortDisplayName"].as_str().or(t["name"].as_str()).unwrap_or(&abbr).to_string(),
         abbr,
         score: v["score"].as_str().and_then(|s| s.parse().ok()).or(v["score"].as_i64()).unwrap_or(0),
+        logo: t["logo"].as_str().unwrap_or("").to_string(),
+        logo_dark: t["logoDark"].as_str().or(t["logo"].as_str()).unwrap_or("").to_string(),
     }
 }
 

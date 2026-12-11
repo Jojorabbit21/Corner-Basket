@@ -23,7 +23,7 @@ const I18N = {
     locked: "고정 (클릭이 아래 창으로 통과)", hideIdle: "경기가 없으면 숨기기",
     look: "모양", font: "글꼴", fontSystem: "시스템", fontRounded: "둥근", fontMono: "고정폭", size: "글자 크기", bold: "굵게",
     color: "글자 색", background: "배경", bgNone: "없음", bgShadow: "그림자", bgDark: "어두운 판", bgLight: "밝은 판",
-    opacity: "불투명도", badge: "응원 팀 점수 차 배지 (+6, W)", tone: "배지 색 (리드 초록, 열세 빨강)",
+    opacity: "불투명도", teams: "팀 표시", teamsBoth: "로고 + 이름", teamsName: "이름만", teamsLogo: "로고만", trayTeamsHint: "로고는 메뉴 막대 아이콘 자리와 메뉴의 경기 목록에 표시됩니다.", badge: "응원 팀 점수 차 배지 (+6, W)", tone: "배지 색 (리드 초록, 열세 빨강)",
     alerts: "알림", nStart: "경기 시작", nClutch: "접전 (4쿼터·연장 2분 이내, 5점 차 이내)", nFinal: "경기 종료", nAll: "응원 팀 말고 모든 경기 알림",
     refreshNow: "지금 새로고침", updated: "업데이트", games: "경기", live: "진행", offline: "연결 안 됨",
     legal: "비공식 앱이며 ESPN, NBA 및 각 구단과 관련이 없습니다. 데이터는 ESPN 공개 API에서 가져옵니다.",
@@ -39,7 +39,7 @@ const I18N = {
     locked: "Locked (clicks pass through)", hideIdle: "Hide when no games",
     look: "Look", font: "Font", fontSystem: "System", fontRounded: "Rounded", fontMono: "Monospace", size: "Text size", bold: "Bold",
     color: "Text color", background: "Background", bgNone: "None", bgShadow: "Shadow", bgDark: "Dark", bgLight: "Light",
-    opacity: "Opacity", badge: "Favorite team margin badge (+6, W)", tone: "Badge color (green ahead, red behind)",
+    opacity: "Opacity", teams: "Teams", teamsBoth: "Logo + name", teamsName: "Name only", teamsLogo: "Logo only", trayTeamsHint: "Logos take the place of the menu bar icon and appear in the menu's game list.", badge: "Favorite team margin badge (+6, W)", tone: "Badge color (green ahead, red behind)",
     alerts: "Alerts", nStart: "Tip-off", nClutch: "Clutch time (last 2 min of 4Q/OT, within 5)", nFinal: "Final", nAll: "Alerts for every game, not just your team",
     refreshNow: "Refresh now", updated: "Updated", games: "games", live: "live", offline: "Offline",
     legal: "Unofficial app, not affiliated with ESPN, the NBA or any team. Data from ESPN's public API.",
@@ -71,7 +71,7 @@ function fill() {
     g.querySelectorAll("button").forEach((b) => b.classList.toggle("on", b.value === S[g.dataset.name]));
   });
   // the "only when unlocked" hint only matters when the widget is locked
-  document.querySelector(".hint").style.visibility = S.widgetLocked ? "visible" : "hidden";
+  document.querySelector(".hint:not(.hint-left)").style.visibility = S.widgetLocked ? "visible" : "hidden";
 }
 
 let saving;

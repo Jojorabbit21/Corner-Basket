@@ -8,6 +8,23 @@ let locked = true;
 
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 
+// "[logo] MIA 104 - 98 [logo] WSH": a logo before each abbreviation, or either one alone
+function matchup(it, s) {
+  const dark = s.widgetBackground !== "light";
+  const team = (t) => {
+    const src = dark ? t.logoDark || t.logo : t.logo;
+    const mode = s.widgetTeams; // both | name | logo
+    const logo = mode !== "name" && src ? `<img class="logo" src="${esc(src)}" alt="${esc(t.abbr)}" title="${esc(t.abbr)}">` : "";
+    const name = mode !== "logo" || !logo ? esc(t.abbr) : "";
+    return `<span class="team">${logo}${name}</span>`;
+  };
+  const [a, b] = it.sides;
+  if (!a || !b) return esc(it.main);
+  return a.score == null
+    ? `${team(a)} <span class="joiner">${esc(it.joiner)}</span> ${team(b)}`
+    : `${team(a)} ${a.score} <span class="joiner">-</span> ${b.score} ${team(b)}`;
+}
+
 function render({ items, empty, settings: s }) {
   locked = s.widgetLocked;
   const b = document.body;
@@ -25,7 +42,7 @@ function render({ items, empty, settings: s }) {
   box.innerHTML = items.length
     ? items.map((it) => {
         const badge = s.widgetBadge && it.badge ? `<span class="badge ${it.tone}">${esc(it.badge)}</span>` : "";
-        const main = `<span class="main">${esc(it.main)}</span>`;
+        const main = `<span class="main">${matchup(it, s)}</span>`;
         const sub = `<span class="sep">·</span><span class="sub">${esc(it.sub)}</span>`;
         const cls = `row${it.clutch ? " clutch" : ""}`;
         return s.widgetLayout === "two"

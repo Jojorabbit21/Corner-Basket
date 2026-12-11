@@ -3,7 +3,7 @@
 use chrono::{DateTime, Local, Timelike};
 use serde::Serialize;
 
-use crate::espn::{Game, State};
+use crate::espn::{Game, State, Team};
 use crate::settings::Settings;
 
 pub fn t<'a>(lang: &str, key: &'a str) -> &'a str {
@@ -30,12 +30,26 @@ pub fn t<'a>(lang: &str, key: &'a str) -> &'a str {
     }
 }
 
+/// One team in a widget line.
+#[derive(Serialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct Side {
+    pub abbr: String,
+    /// None before tip-off
+    pub score: Option<i64>,
+    pub logo: String,
+    pub logo_dark: String,
+}
+
 /// One game, as the widget draws it.
 #[derive(Serialize, Clone, Debug)]
 #[serde(rename_all = "camelCase")]
 pub struct Item {
     /// "MIA 104 - 98 WSH"
     pub main: String,
+    /// the two teams in the order of `main`, and what goes between them ("-", "@", "vs")
+    pub sides: Vec<Side>,
+    pub joiner: String,
     /// "4Q 2:31", "Final", "7:30 PM"
     pub sub: String,
     /// favorite team's margin: "+6", "-4", "T", "W", "L" ("" if none)
@@ -120,10 +134,28 @@ fn badge(s: &Settings, g: &Game) -> (String, String) {
     }
 }
 
+/// The two teams in display order (favorite first, otherwise away first) and the word between them.
+fn ordered<'a>(s: &Settings, g: &'a Game) -> (&'a Team, &'a Team, &'static str) {
+    match (g.state, g.sides(&s.favorite)) {
+        (State::Pre, Some((me, them))) => (me, them, if me.abbr == g.home.abbr { "vs" } else { "@" }),
+        (State::Pre, None) => (&g.away, &g.home, "@"),
+        (_, Some((me, them))) => (me, them, "-"),
+        (_, None) => (&g.away, &g.home, "-"),
+    }
+}
+
+fn side(t: &Team, pre: bool) -> Side {
+    Side { abbr: t.abbr.clone(), score: if pre { None } else { Some(t.score) }, logo: t.logo.clone(), logo_dark: t.logo_dark.clone() }
+}
+
 fn item(s: &Settings, g: &Game) -> Item {
     let (badge, tone) = badge(s, g);
+    let (a, b, joiner) = ordered(s, g);
+    let pre = g.state == State::Pre;
     Item {
         main: score_line(s, g),
+        sides: vec![side(a, pre), side(b, pre)],
+        joiner: joiner.into(),
         sub: status(&s.lang, g),
         badge,
         tone,
@@ -167,39 +199,129 @@ pub fn rotation_len(s: &Settings, games: &[Game]) -> usize {
     games.iter().filter(|g| g.state == State::In).count()
 }
 
-/// The text next to the menu bar icon.
-pub fn tray_title(s: &Settings, games: &[Game], rotate: usize) -> String {
-    if let Some(g) = favorite_game(s, games) {
-        let it = item(s, g);
-        let Some((me, them)) = g.sides(&s.favorite) else { return String::new() };
-        return match s.tray_format.as_str() {
-            "margin" => match g.state {
-                State::Pre => format!("{} {}", me.abbr, it.sub),
-                _ => it.badge,
-            },
-            "short" => match g.state {
-                State::Pre => format!("{} {}", me.abbr, it.sub),
-                State::In => format!("{} {} · {}", me.abbr, it.badge, it.sub),
-                State::Post => format!("{} {} {}-{}", me.abbr, it.badge, me.score, them.score),
-            },
-            _ => format!("{} · {}", it.main, it.sub),
-        };
-    }
-    let live: Vec<&Game> = games.iter().filter(|g| g.state == State::In).collect();
-    if live.is_empty() {
-        return String::new();
-    }
-    if s.tray_format == "margin" {
-        return format!("● {}", live.len());
-    }
-    let it = item(s, live[rotate % live.len()]);
-    if s.tray_format == "short" { it.main } else { format!("{} · {}", it.main, it.sub) }
+/// The game line without team names, for when logos stand in for them: "104 - 98" / "@" / "vs".
+fn bare_line(s: &Settings, g: &Game) -> String {
+    let (a, b, joiner) = ordered(s, g);
+    if g.state == State::Pre { joiner.to_string() } else { format!("{} - {}", a.score, b.score) }
 }
 
-/// One game in the tray menu.
-pub fn menu_line(s: &Settings, g: &Game) -> String {
+/// The two teams of a game in display order.
+pub fn game_abbrs(s: &Settings, g: &Game) -> Vec<String> {
+    let (a, b, _) = ordered(s, g);
+    vec![a.abbr.clone(), b.abbr.clone()]
+}
+
+/// A piece of the menu bar line: text, or a team's logo drawn inline.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Seg {
+    Text(String),
+    Logo(String),
+}
+
+/// What the menu bar shows. `segs` holds the line with logos in it; `title` is the same line as
+/// plain text, used when no logos are shown.
+pub struct TrayView {
+    pub title: String,
+    pub segs: Vec<Seg>,
+}
+
+impl TrayView {
+    fn empty() -> Self {
+        TrayView { title: String::new(), segs: vec![] }
+    }
+    pub fn has_logos(&self) -> bool {
+        self.segs.iter().any(|s| matches!(s, Seg::Logo(_)))
+    }
+}
+
+/// `has_logo` says whether a team's logo is ready. Until every logo in the line has loaded
+/// (or when names are chosen), the line is plain text with team names.
+pub fn tray_view(s: &Settings, games: &[Game], rotate: usize, has_logo: &dyn Fn(&str) -> bool) -> TrayView {
+    // a team token becomes [logo] NAME, NAME or [logo]
+    let build = |toks: Vec<Tok>| -> TrayView {
+        let teams: Vec<&String> = toks.iter().filter_map(|t| if let Tok::Team(a) = t { Some(a) } else { None }).collect();
+        let logos = s.tray_teams != "name" && !teams.is_empty() && teams.iter().all(|a| has_logo(a));
+        let names = !logos || s.tray_teams != "logo";
+        let mut segs = Vec::new();
+        let mut plain = Vec::new();
+        let mut nth_team = 0;
+        for t in &toks {
+            match t {
+                Tok::Team(a) => {
+                    // mirrored: "[logo] A 104 - 98 B [logo]"
+                    let logo_first = nth_team == 0;
+                    nth_team += 1;
+                    if logos && logo_first {
+                        segs.push(Seg::Logo(a.clone()));
+                    }
+                    if names {
+                        segs.push(Seg::Text(a.clone()));
+                    }
+                    if logos && !logo_first {
+                        segs.push(Seg::Logo(a.clone()));
+                    }
+                    plain.push(a.clone());
+                }
+                Tok::Text(x) if !x.is_empty() => {
+                    segs.push(Seg::Text(x.clone()));
+                    plain.push(x.clone());
+                }
+                _ => {}
+            }
+        }
+        TrayView { title: plain.join(" "), segs: if logos { segs } else { vec![] } }
+    };
+    let txt = |x: String| Tok::Text(x);
+
+    if let Some(g) = favorite_game(s, games) {
+        let it = item(s, g);
+        let Some((me, them)) = g.sides(&s.favorite) else { return TrayView::empty() };
+        let me_t = || Tok::Team(me.abbr.clone());
+        let toks = match (s.tray_format.as_str(), g.state) {
+            ("margin", State::Pre) | ("short", State::Pre) => vec![me_t(), txt(it.sub)],
+            ("margin", _) => vec![me_t(), txt(it.badge)],
+            ("short", State::In) => vec![me_t(), txt(format!("{} · {}", it.badge, it.sub))],
+            ("short", _) => vec![me_t(), txt(format!("{} {}-{}", it.badge, me.score, them.score))],
+            _ => matchup_toks(s, g, true, &it.sub),
+        };
+        return build(toks);
+    }
+
+    let live: Vec<&Game> = games.iter().filter(|g| g.state == State::In).collect();
+    if live.is_empty() {
+        return TrayView::empty();
+    }
+    if s.tray_format == "margin" {
+        return TrayView { title: format!("● {}", live.len()), segs: vec![] };
+    }
+    let g = live[rotate % live.len()];
+    let it = item(s, g);
+    let toks = matchup_toks(s, g, s.tray_format != "short", &it.sub);
+    build(toks)
+}
+
+/// A token of the menu bar line, before deciding between logos and names.
+enum Tok {
+    Team(String),
+    Text(String),
+}
+
+/// "A 104 - 98 B · 4Q 2:31" as tokens, so each team's logo sits next to its own score.
+fn matchup_toks(s: &Settings, g: &Game, with_status: bool, sub: &str) -> Vec<Tok> {
+    let (a, b, joiner) = ordered(s, g);
+    let mid = if g.state == State::Pre { joiner.to_string() } else { format!("{} - {}", a.score, b.score) };
+    let mut v = vec![Tok::Team(a.abbr.clone()), Tok::Text(mid), Tok::Team(b.abbr.clone())];
+    if with_status {
+        v.push(Tok::Text(format!("· {sub}")));
+    }
+    v
+}
+
+/// One game in the tray menu. `names`: false when the item's logos stand in for the team names.
+pub fn menu_line(s: &Settings, g: &Game, names: bool) -> String {
     let star = if g.has_team(&s.favorite) { "★ " } else { "" };
-    format!("{star}{}    {}", score_line(s, g), status(&s.lang, g))
+    let line = if names { score_line(s, g) } else { bare_line(s, g) };
+    format!("{star}{}    {}", line, status(&s.lang, g))
 }
 
 // ---------- alerts: (title, body) ----------
