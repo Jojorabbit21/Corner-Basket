@@ -3,7 +3,10 @@ const { invoke } = window.__TAURI__.core;
 const { listen } = window.__TAURI__.event;
 const { getCurrentWindow } = window.__TAURI__.window;
 
+// #box is the widget; #pop holds the box score bubble, outside it so the widget never changes for it
+const root = document.getElementById("root");
 const box = document.getElementById("box");
+const pop = document.getElementById("pop");
 let locked = true;
 
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
@@ -46,7 +49,8 @@ function detailView(d, s) {
       + `<td class="tot">${t.total == null ? "–" : t.total}${chip(t.gain)}</td></tr>`;
   };
   return `<div class="detail${d.clutch ? " clutch" : ""}">
-    <div class="dhead"><span class="back">‹ ${esc(d.back)}</span><span class="dstatus${d.live ? " live" : ""}">${esc(d.status)}</span></div>
+    <div class="dhead"><span class="back">‹ ${esc(d.back)}</span>
+      <span class="dright">${d.started && !s.widgetClickThrough ? `<span class="boxbtn${bs.open ? " on" : ""}" data-id="${esc(d.id)}">${esc(d.boxLabel)}</span>` : ""}<span class="dstatus${d.live ? " live" : ""}">${esc(d.status)}</span></span></div>
     <table class="ls"><tr><th></th>${head}<th class="tot">${esc(d.total)}</th></tr>${d.teams.map(row).join("")}</table>
     ${playView(d.play, s)}
   </div>`;
@@ -61,7 +65,74 @@ function playView(p, s) {
   return `<div class="play">${logo}<span class="ptext">${esc(p.text)}</span>${pts}</div>`;
 }
 
-function render({ items, detail, empty, settings: s }) {
+// ---------- box score bubble ----------
+// Opens over the detail's "Box score" button; one team at a time (tab group), scrolls inside.
+// It lives in this page only: kept across re-renders, refreshed every 20 s while the game is on.
+
+const BOX_COLS = ["MIN", "PTS", "REB", "AST", "FG", "3PT", "+/-"];
+const BOX_TEXT = {
+  ko: { player: "선수", totals: "합계", loading: "불러오는 중…", error: "불러오지 못했습니다" },
+  en: { player: "Player", totals: "Totals", loading: "Loading…", error: "Couldn't load" },
+};
+const bs = { open: false, id: null, tab: 0, data: null, error: false, timer: null, scroll: 0 };
+let last = null; // the latest render payload, to redraw when the bubble changes
+
+function boxOpen(id) {
+  Object.assign(bs, { open: true, id, tab: 0, data: null, error: false, scroll: 0 });
+  boxLoad();
+}
+function boxClose() {
+  clearTimeout(bs.timer);
+  Object.assign(bs, { open: false, id: null, data: null });
+}
+async function boxLoad() {
+  const id = bs.id;
+  clearTimeout(bs.timer);
+  try {
+    const d = await invoke("get_boxscore", { id });
+    if (!bs.open || bs.id !== id) return;
+    bs.data = d;
+    bs.error = false;
+  } catch {
+    if (bs.id === id && !bs.data) bs.error = true;
+  }
+  if (!bs.open || bs.id !== id) return;
+  if (last) render(last);
+  if (bs.data?.state === "in") bs.timer = setTimeout(boxLoad, 20000);
+}
+
+function bubbleView(s, below) {
+  const L = BOX_TEXT[s.lang] || BOX_TEXT.en;
+  const d = bs.data;
+  let body;
+  if (!d) body = `<p class="bmsg">${esc(bs.error ? L.error : L.loading)}</p>`;
+  else {
+    // both teams' tables sit in the same spot, the other one hidden: the bubble keeps one size,
+    // so switching teams never resizes it (or the window)
+    const table = (t, i) => {
+      const idx = BOX_COLS.map((c) => t.labels.indexOf(c));
+      const cells = (stats) => idx.map((k) => `<td>${k < 0 ? "" : esc(stats[k] ?? "")}</td>`).join("");
+      const played = t.players.filter((p) => !p.dnp && p.stats.length);
+      return `<div class="bscroll${i === bs.tab ? " on" : ""}" data-i="${i}"><table class="bt">
+        <thead><tr><th>${esc(L.player)}</th>${BOX_COLS.map((c) => `<th>${c}</th>`).join("")}</tr></thead>
+        <tbody>${played.map((p) => `<tr><td>${esc(p.shortName || p.name)}</td>${cells(p.stats)}</tr>`).join("")}</tbody>
+        ${t.totals.length ? `<tfoot><tr><td>${esc(L.totals)}</td>${cells(t.totals)}</tr></tfoot>` : ""}
+      </table></div>`;
+    };
+    body = `<div class="bstack">${d.teams.map(table).join("")}</div>`;
+  }
+  const tabs = (d?.teams ?? []).map((t, i) => `<button type="button" class="btab${i === bs.tab ? " on" : ""}" data-i="${i}">${esc(t.abbr)} ${esc(t.score)}</button>`).join("");
+  const close = `<button type="button" class="bclose" aria-label="close">✕</button>`;
+  return `<div class="bubble${below ? " below" : ""}"><div class="bhead">${tabs ? `<div class="btabs">${tabs}</div>` : "<span></span>"}${close}</div>${body}</div>`;
+}
+
+function render(payload) {
+  last = payload;
+  const { items, detail, empty, settings: s } = payload;
+  // the bubble belongs to the open detail; leaving it (or click-through) closes it
+  if (bs.open && (!detail || detail.id !== bs.id || s.widgetClickThrough)) boxClose();
+  const sc = pop.querySelector(".bscroll.on");
+  if (sc) bs.scroll = sc.scrollTop;
   locked = s.widgetLocked;
   const b = document.body;
   b.className = [
@@ -76,6 +147,14 @@ function render({ items, detail, empty, settings: s }) {
   b.style.setProperty("--color", s.widgetBackground === "light" && s.widgetColor.toLowerCase() === "#ffffff" ? "#1f1f1f" : s.widgetColor);
   b.style.setProperty("--opacity", s.widgetOpacity);
 
+  // the bubble opens toward the middle of the screen: above the widget at the bottom, below it at the top;
+  // it lines up with the widget's outer edge
+  const pos = s.widgetPosition || "";
+  const custom = pos === "custom";
+  const below = custom ? s.widgetY < screen.height / 2 : pos.startsWith("top");
+  const left = custom ? s.widgetX < screen.width / 2 : pos.endsWith("left");
+  root.className = `${below ? "below" : ""} ${left ? "left" : ""}`;
+  pop.innerHTML = detail && bs.open ? bubbleView(s, below) : "";
   box.innerHTML = detail ? detailView(detail, s) : items.length
     ? items.map((it) => {
         const badge = s.widgetBadge && it.badge ? `<span class="badge ${it.tone}">${esc(it.badge)}</span>` : "";
@@ -88,15 +167,27 @@ function render({ items, detail, empty, settings: s }) {
       }).join("")
     : `<div class="row empty">${esc(empty)}</div>`;
 
+  const sc2 = pop.querySelector(".bscroll.on");
+  if (sc2) sc2.scrollTop = bs.scroll;
+  // point the bubble's tail at the button
+  const bub = pop.querySelector(".bubble"), btn = box.querySelector(".boxbtn");
+  if (bub && btn) {
+    const br = bub.getBoundingClientRect(), tr = btn.getBoundingClientRect();
+    bub.style.setProperty("--tail", `${Math.max(8, tr.left + tr.width / 2 - br.left)}px`);
+  }
+
   // measure right away: requestAnimationFrame does not fire while the window is hidden or covered
-  const r = box.getBoundingClientRect();
-  invoke("widget_size", { width: r.width, height: r.height });
+  // the whole window, and where the widget sits in it (Rust keeps the widget in place)
+  const r = root.getBoundingClientRect();
+  const w = box.getBoundingClientRect();
+  invoke("widget_size", { width: r.width, height: r.height, boxX: w.left - r.left, boxY: w.top - r.top, boxW: w.width, boxH: w.height });
 }
 
 // Unlocked: drag to move (once the mouse has moved a little, so a plain click still picks a game).
 // Click a game to open its detail; click "‹" in the detail to go back.
 let down = null;
 box.addEventListener("mousedown", (e) => {
+  if (e.target.closest(".bubble")) return; // scrolling the box score, not dragging the widget
   if (e.button === 0) down = { x: e.screenX, y: e.screenY, dragged: false };
 });
 box.addEventListener("mousemove", (e) => {
@@ -106,10 +197,37 @@ box.addEventListener("mousemove", (e) => {
     getCurrentWindow().startDragging();
   }
 });
-box.addEventListener("click", (e) => {
+root.addEventListener("click", (e) => {
   const dragged = down?.dragged;
   down = null;
   if (dragged) return;
+  const boxBtn = e.target.closest(".boxbtn");
+  if (boxBtn) {
+    if (bs.open) boxClose();
+    else boxOpen(boxBtn.dataset.id);
+    if (last) render(last);
+    return;
+  }
+  // inside the bubble: switch teams; anything else there does nothing
+  if (e.target.closest(".bclose")) {
+    boxClose();
+    if (last) render(last);
+    return;
+  }
+  if (e.target.closest(".bubble")) {
+    const tab = e.target.closest(".btab");
+    if (tab) {
+      // just swap which table shows: no re-render, no resize
+      bs.tab = Number(tab.dataset.i);
+      bs.scroll = 0;
+      pop.querySelectorAll(".btab").forEach((b) => b.classList.toggle("on", Number(b.dataset.i) === bs.tab));
+      pop.querySelectorAll(".bscroll").forEach((t) => {
+        t.classList.toggle("on", Number(t.dataset.i) === bs.tab);
+        t.scrollTop = 0;
+      });
+    }
+    return;
+  }
   if (e.target.closest(".detail")) {
     invoke("select_game", { id: null });
     return;

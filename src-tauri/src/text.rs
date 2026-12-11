@@ -28,6 +28,7 @@ pub fn t<'a>(lang: &str, key: &'a str) -> &'a str {
         "menuLock" => if ko { "위젯 위치 고정" } else { "Lock widget position" },
         "back" => if ko { "목록" } else { "Games" },
         "total" => if ko { "합계" } else { "T" },
+        "boxscore" => if ko { "박스스코어" } else { "Box score" },
         "menuTrayText" => if ko { "메뉴 막대에 점수 표시" } else { "Score in the menu bar" },
         "menuRefresh" => if ko { "지금 새로고침" } else { "Refresh now" },
         "menuSettings" => if ko { "설정…" } else { "Settings…" },
@@ -464,6 +465,9 @@ pub struct Detail {
     pub clutch: bool,
     pub back: String,
     pub total: String,
+    /// the game has begun, so it has a box score; and the label of the button that opens it
+    pub started: bool,
+    pub box_label: String,
     /// the latest play, shown under the table while the game is on
     pub play: Option<DetailPlay>,
 }
@@ -507,6 +511,8 @@ pub fn detail(s: &Settings, g: &Game, gain: Option<(i64, i64)>) -> Detail {
         clutch: g.is_clutch(),
         back: t(&s.lang, "back").into(),
         total: t(&s.lang, "total").into(),
+        started: g.state != State::Pre,
+        box_label: t(&s.lang, "boxscore").into(),
         play: g.last_play.as_ref().filter(|_| g.state == State::In).map(|p| {
             let team = p.team_id.as_deref().and_then(|id| g.team_by_id(id));
             DetailPlay {

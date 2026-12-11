@@ -1,7 +1,15 @@
 /* The widget is a transparent, borderless window: only the text (and an optional backdrop) shows. */
 html, body { margin: 0; padding: 0; background: transparent; overflow: hidden; user-select: none; -webkit-user-select: none; cursor: default; }
+/* the window holds the widget (#box) and, when open, the box score bubble (#pop) next to it */
+#root { display: inline-flex; flex-direction: column; align-items: flex-end; width: max-content; }
+#root.below { flex-direction: column-reverse; }
+#root.left { align-items: flex-start; }
+#pop { font-family: var(--font); font-size: var(--size); }
+#pop:empty { display: none; }
 #box {
   display: inline-flex; flex-direction: column; gap: calc(var(--size) * .35);
+  /* as wide as the content, not the window: the window is sized to the box afterwards */
+  width: max-content;
   padding: 6px 10px; border-radius: 10px; white-space: nowrap;
   font-family: var(--font); font-size: var(--size); font-weight: var(--weight); line-height: 1.25;
   color: var(--color); opacity: var(--opacity);
@@ -107,11 +115,11 @@ html, body { margin: 0; padding: 0; background: transparent; overflow: hidden; u
 .ls td.tot { position: relative; }
 .chip {
   position: absolute; left: 50%; top: 0; pointer-events: none;
-  padding: .08em .38em; border-radius: .6em;
-  font-size: .62em; font-weight: 800; line-height: 1.2; color: #fff; background: #2ea043;
+  padding: .1em .42em; border-radius: .7em;
+  font-size: .8em; font-weight: 800; line-height: 1.2; color: #fff; background: #2ea043;
   text-shadow: none; box-shadow: 0 1px 4px rgba(0, 0, 0, .35);
   opacity: 0; transform: translate(-50%, -50%);
-  animation: rise 2s cubic-bezier(.2, .7, .3, 1) .1s 1 both;
+  animation: rise 2.8s cubic-bezier(.2, .7, .3, 1) .1s 1 both;
 }
 @keyframes rise {
   0% { opacity: 0; transform: translate(-50%, 0) scale(.8); }
@@ -119,3 +127,63 @@ html, body { margin: 0; padding: 0; background: transparent; overflow: hidden; u
   60% { opacity: 1; transform: translate(-50%, -110%) scale(1); }
   100% { opacity: 0; transform: translate(-50%, -170%) scale(1); }
 }
+
+/* "Box score ↗" in the detail header */
+.dright { display: inline-flex; align-items: center; gap: .7em; }
+.boxbtn { padding: .05em .5em; border-radius: .5em; border: 1px solid rgba(127, 127, 127, .55); opacity: .8; }
+.boxbtn:hover, .boxbtn.on { opacity: 1; background: rgba(127, 127, 127, .25); }
+
+/* box score bubble: a dark (or light) panel over the button, scrolling inside */
+.bubble {
+  position: relative; margin-bottom: .6em;
+  display: flex; flex-direction: column; gap: .4em; padding: .5em;
+  border-radius: .7em; background: rgba(24, 26, 30, .94); color: #f2f2f4;
+  box-shadow: 0 4px 18px rgba(0, 0, 0, .35); text-shadow: none; opacity: 1;
+  font-size: .72em; font-weight: 500; cursor: default;
+}
+.bubble.below { margin: .6em 0 0; }
+/* the tail, pointing at the button */
+.bubble::after {
+  content: ""; position: absolute; left: calc(var(--tail, 80%) - .45em); bottom: -.45em; width: .9em; height: .9em;
+  background: inherit; transform: rotate(45deg); border-radius: .12em;
+}
+.bubble.below::after { bottom: auto; top: -.45em; }
+.bg-light .bubble { background: rgba(255, 255, 255, .97); color: #1d1d1f; box-shadow: 0 4px 18px rgba(0, 0, 0, .18); }
+
+/* header: team tabs, then the close button */
+.bhead { display: flex; align-items: center; gap: .4em; }
+.bhead > :first-child { flex: 1; }
+.bclose {
+  flex: none; width: 1.7em; height: 1.7em; border: 0; border-radius: 50%; padding: 0; cursor: pointer;
+  font: inherit; font-size: .9em; line-height: 1; color: inherit; background: rgba(127, 127, 127, .22); opacity: .75;
+}
+.bclose:hover { opacity: 1; background: rgba(127, 127, 127, .4); }
+
+/* team tab group */
+.btabs { display: flex; padding: .15em; border-radius: .5em; background: rgba(127, 127, 127, .22); }
+.btab {
+  flex: 1; border: 0; border-radius: .38em; padding: .25em .8em; cursor: pointer;
+  font: inherit; font-weight: 600; color: inherit; background: transparent; opacity: .7;
+}
+.btab.on { background: rgba(255, 255, 255, .16); opacity: 1; box-shadow: 0 1px 2px rgba(0, 0, 0, .25); }
+.bg-light .btab.on { background: #fff; }
+
+/* the table: plain rows, header and totals stay put while the body scrolls */
+.bstack { display: grid; }
+.bstack > .bscroll { grid-area: 1 / 1; }
+.bstack > .bscroll:not(.on) { visibility: hidden; }
+.bscroll { max-height: 15em; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; }
+/* a thin scrollbar, with room kept for it (the box is sized to the table, which leaves none) */
+.bscroll::-webkit-scrollbar { width: 6px; }
+.bscroll::-webkit-scrollbar-thumb { background: rgba(127, 127, 127, .55); border-radius: 3px; }
+.bscroll::-webkit-scrollbar-track { background: transparent; }
+.bt { margin-right: 8px; width: calc(100% - 8px); }
+.bt { border-collapse: collapse; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.bt th, .bt td { padding: .22em .5em; text-align: right; }
+.bt th:first-child, .bt td:first-child { text-align: left; padding-left: .2em; }
+.bt thead th { position: sticky; top: 0; background: rgb(24, 26, 30); font-weight: 600; opacity: 1; color: rgba(242, 242, 244, .6); }
+.bt tfoot td { position: sticky; bottom: 0; background: rgb(24, 26, 30); font-weight: 700; border-top: 1px solid rgba(127, 127, 127, .4); }
+.bt tbody tr + tr td { border-top: 1px solid rgba(127, 127, 127, .16); }
+.bg-light .bt thead th, .bg-light .bt tfoot td { background: #fff; color: inherit; }
+.bg-light .bt thead th { color: rgba(29, 29, 31, .55); }
+.bmsg { margin: .6em 1em; opacity: .7; }

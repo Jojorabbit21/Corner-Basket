@@ -177,3 +177,111 @@ fn parse_game(ev: &Value) -> Option<Game> {
         },
     })
 }
+
+// ---------- box score (the game's summary, fetched only while the widget's box score bubble is open) ----------
+
+const SUMMARY: &str = "https://site.api.espn.com/apis/site/v2/sports/basketball/nba/summary";
+
+#[derive(Serialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct BoxPlayer {
+    pub name: String,
+    pub short_name: String,
+    pub jersey: String,
+    pub position: String,
+    pub starter: bool,
+    /// "DNP-COACH'S DECISION" and the like ("" if he played)
+    pub dnp: String,
+    /// one value per label, as ESPN formats them ("5-8", "+15")
+    pub stats: Vec<String>,
+}
+
+#[derive(Serialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct BoxTeam {
+    pub abbr: String,
+    pub name: String,
+    pub logo: String,
+    pub score: String,
+    /// column names: MIN, PTS, FG, 3PT, FT, REB, AST, TO, STL, BLK, OREB, DREB, PF, +/-
+    pub labels: Vec<String>,
+    pub players: Vec<BoxPlayer>,
+    pub totals: Vec<String>,
+}
+
+#[derive(Serialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct BoxScore {
+    pub id: String,
+    pub state: State,
+    /// ESPN's status line, e.g. "7:15 - 3rd Quarter", "Final"
+    pub detail: String,
+    /// away first, then home
+    pub teams: Vec<BoxTeam>,
+}
+
+pub async fn fetch_box(client: &reqwest::Client, id: &str) -> Result<BoxScore, String> {
+    let res = client.get(SUMMARY).query(&[("event", id)]).send().await.map_err(|e| e.to_string())?;
+    if !res.status().is_success() {
+        return Err(format!("HTTP {}", res.status().as_u16()));
+    }
+    let d: Value = res.json().await.map_err(|e| e.to_string())?;
+    let comp = &d["header"]["competitions"][0];
+    let ty = &comp["status"]["type"];
+    let state = match ty["state"].as_str().unwrap_or("") {
+        "in" => State::In,
+        "post" => State::Post,
+        _ => State::Pre,
+    };
+    let s = |v: &Value| v.as_str().unwrap_or("").to_string();
+
+    let mut teams = Vec::new();
+    for side in ["away", "home"] {
+        let Some(c) = comp["competitors"].as_array().and_then(|a| a.iter().find(|c| c["homeAway"] == side)) else { continue };
+        let team_id = s(&c["team"]["id"]);
+        let logo = c["team"]["logos"]
+            .as_array()
+            .and_then(|l| l.iter().find(|x| x["rel"].as_array().is_some_and(|r| r.iter().any(|y| y == "dark"))).or(l.first()))
+            .map(|x| s(&x["href"]))
+            .unwrap_or_default();
+        // the players' block for this team
+        let block = d["boxscore"]["players"].as_array().and_then(|a| a.iter().find(|p| p["team"]["id"].as_str() == Some(&team_id)));
+        let st = block.map(|b| &b["statistics"][0]);
+        let labels: Vec<String> = st.and_then(|x| x["labels"].as_array()).map(|a| a.iter().map(s).collect()).unwrap_or_default();
+        let players = st
+            .and_then(|x| x["athletes"].as_array())
+            .map(|a| {
+                a.iter()
+                    .map(|p| {
+                        let at = &p["athlete"];
+                        let dnp = if p["didNotPlay"].as_bool().unwrap_or(false) {
+                            let r = s(&p["reason"]);
+                            if r.is_empty() { "DNP".to_string() } else { r }
+                        } else {
+                            String::new()
+                        };
+                        BoxPlayer {
+                            name: s(&at["displayName"]),
+                            short_name: s(&at["shortName"]),
+                            jersey: s(&at["jersey"]),
+                            position: s(&at["position"]["abbreviation"]),
+                            starter: p["starter"].as_bool().unwrap_or(false),
+                            dnp,
+                            stats: p["stats"].as_array().map(|x| x.iter().map(s).collect()).unwrap_or_default(),
+                        }
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        teams.push(BoxTeam {
+            abbr: s(&c["team"]["abbreviation"]),
+            name: s(&c["team"]["displayName"]),
+            logo,
+            score: s(&c["score"]),
+            labels,
+            players,
+            totals: st.and_then(|x| x["totals"].as_array()).map(|a| a.iter().map(s).collect()).unwrap_or_default(),
+        });
+    }
+    Ok(BoxScore { id: id.to_string(), state, detail: s(&ty["shortDetail"]), teams })
+}

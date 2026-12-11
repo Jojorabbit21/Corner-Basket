@@ -47,6 +47,8 @@ struct Core {
     // set when the app moves the widget, so its Moved events are not taken for a drag
     placed_at: Option<Instant>,
     drag_seq: u64,
+    // where the widget box sits inside its window (moves when the box score bubble opens)
+    widget_offset: (f64, f64),
     // which logos the tray icon shows now ("" = the app icon), to skip redundant updates
     tray_icon: Option<String>,
 }
@@ -55,6 +57,7 @@ struct Shared {
     core: Mutex<Core>,
     wake: Arc<Notify>,
     logos: logos::Logos,
+    http: reqwest::Client,
 }
 
 /// What the widget window draws.
@@ -176,11 +179,19 @@ fn render_widget(app: &AppHandle) {
 }
 
 /// Size the widget to its text, then put it in the chosen corner (or where it was dragged to).
-fn place_widget(app: &AppHandle, win: &WebviewWindow, w: f64, h: f64) {
+/// `w`×`h` is the whole window; the widget itself is the `bw`×`bh` box at (`bx`, `by`) inside it.
+/// Anything else in the window (the box score bubble) hangs off the widget, which stays put.
+#[allow(clippy::too_many_arguments)]
+fn place_widget(app: &AppHandle, win: &WebviewWindow, w: f64, h: f64, bx: f64, by: f64, bw: f64, bh: f64) {
     let shared = app.state::<Shared>();
-    let s = shared.core.lock().unwrap().settings.clone();
-    shared.core.lock().unwrap().placed_at = Some(Instant::now());
+    let s = {
+        let mut core = shared.core.lock().unwrap();
+        core.placed_at = Some(Instant::now());
+        core.widget_offset = (bx, by);
+        core.settings.clone()
+    };
     let _ = win.set_size(LogicalSize::new(w, h));
+    let (w, h) = (bw, bh);
 
     let (x, y) = if s.widget_position == "custom" {
         (s.widget_x, s.widget_y)
@@ -200,7 +211,7 @@ fn place_widget(app: &AppHandle, win: &WebviewWindow, w: f64, h: f64) {
             if top { ay + gap } else { ay + ah - h - gap },
         )
     };
-    let _ = win.set_position(LogicalPosition::new(x, y));
+    let _ = win.set_position(LogicalPosition::new(x - bx, y - by));
 }
 
 // ---------- tray menu ----------
@@ -374,11 +385,7 @@ fn notify(app: &AppHandle, games: &[Game]) {
 fn start_polling(app: AppHandle) {
     let app2 = app.clone();
     tauri::async_runtime::spawn(async move {
-        let client = reqwest::Client::builder()
-            .user_agent("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) CornerBasket/0.1")
-            .timeout(Duration::from_secs(15))
-            .build()
-            .expect("http client");
+        let client = app.state::<Shared>().http.clone();
         loop {
             let result = espn::fetch_scoreboard(&client).await;
             let live = {
@@ -490,12 +497,31 @@ fn refresh_now(state: tauri::State<Shared>) {
     state.wake.notify_one();
 }
 
-/// The widget page reports the size of its text after each render.
+/// The widget page reports the window's content size, and where the widget box sits in it.
 #[tauri::command]
-fn widget_size(app: AppHandle, width: f64, height: f64) {
+#[allow(clippy::too_many_arguments)]
+fn widget_size(
+    app: AppHandle,
+    width: f64,
+    height: f64,
+    box_x: Option<f64>,
+    box_y: Option<f64>,
+    box_w: Option<f64>,
+    box_h: Option<f64>,
+) {
     if let Some(win) = app.get_webview_window("widget") {
-        place_widget(&app, &win, width.ceil().max(20.0), height.ceil().max(16.0));
+        let (w, h) = (width.ceil().max(20.0), height.ceil().max(16.0));
+        let (bx, by) = (box_x.unwrap_or(0.0).round(), box_y.unwrap_or(0.0).round());
+        let (bw, bh) = (box_w.map(f64::ceil).unwrap_or(w), box_h.map(f64::ceil).unwrap_or(h));
+        place_widget(&app, &win, w, h, bx, by, bw, bh);
     }
+}
+
+/// One game's box score from ESPN.
+#[tauri::command]
+async fn get_boxscore(state: tauri::State<'_, Shared>, id: String) -> Result<espn::BoxScore, String> {
+    let client = state.http.clone();
+    espn::fetch_box(&client, &id).await
 }
 
 /// The widget's list was clicked (Some = open that game's detail, None = back to the list).
@@ -535,6 +561,7 @@ pub fn run() {
             widget_size,
             widget_ready,
             select_game,
+            get_boxscore,
             reset_position
         ])
         .setup(|app| {
@@ -552,6 +579,11 @@ pub fn run() {
                 core: Mutex::new(Core { settings: s, ..Default::default() }),
                 wake: Arc::new(Notify::new()),
                 logos: logos::Logos::default(),
+                http: reqwest::Client::builder()
+                    .user_agent("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) CornerBasket/0.1")
+                    .timeout(Duration::from_secs(15))
+                    .build()
+                    .expect("http client"),
             });
 
             let menu = build_menu(&handle, &menu_model(&handle))?;
@@ -587,8 +619,8 @@ pub fn run() {
                         return;
                     }
                     core.settings.widget_position = "custom".into();
-                    core.settings.widget_x = pos.x as f64 / scale;
-                    core.settings.widget_y = pos.y as f64 / scale;
+                    core.settings.widget_x = pos.x as f64 / scale + core.widget_offset.0;
+                    core.settings.widget_y = pos.y as f64 / scale + core.widget_offset.1;
                     core.drag_seq += 1;
                     core.drag_seq
                 };
