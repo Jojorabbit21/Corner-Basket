@@ -2,6 +2,8 @@
 name = "corner-basket"
 version = "0.1.0"
 description = "Live NBA scores as a line of text in the menu bar and a floating desktop widget"
+license = "MIT"
+repository = "https://github.com/Jojorabbit21/Corner-Basket"
 edition = "2021"
 
 [lib]
