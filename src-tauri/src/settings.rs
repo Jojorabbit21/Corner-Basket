@@ -26,6 +26,9 @@ pub struct Settings {
     pub widget_position: String, // "top-left" | "top-right" | "bottom-left" | "bottom-right" | "custom"
     pub widget_x: f64,
     pub widget_y: f64,
+    // custom: which corner of the widget sits at x, y ("top-left" …, "" = top-left, from before 0.1.2)
+    pub widget_anchor: String,
+    pub widget_minimized: bool, // shrunk to a basketball
     pub widget_margin: u32,
     pub widget_font: String, // "system" | "mono" | "rounded"
     pub widget_size: u32,    // font size, px
@@ -39,7 +42,7 @@ pub struct Settings {
     pub widget_click_through: bool, // clicks go to the window below (games can then be picked from the menu bar only)
     pub widget_teams: String, // "both" (logo + abbreviation) | "name" | "logo"
     pub widget_hoop: String, // shots in the game detail: "hoop" (hoop + words) | "text" (words only) | "off"
-    pub widget_locked: bool, // click-through, can't be dragged
+    pub widget_pinned: bool, // can't be dragged ("widgetLocked", on by default, until 0.1.1)
     pub widget_hide_idle: bool,
 
     // alerts
@@ -70,6 +73,8 @@ impl Default for Settings {
             widget_position: "bottom-right".into(),
             widget_x: 0.0,
             widget_y: 0.0,
+            widget_anchor: String::new(),
+            widget_minimized: false,
             widget_margin: 16,
             widget_font: "system".into(),
             widget_size: 14,
@@ -83,7 +88,7 @@ impl Default for Settings {
             widget_click_through: false,
             widget_teams: "both".into(),
             widget_hoop: "hoop".into(),
-            widget_locked: true,
+            widget_pinned: false,
             widget_hide_idle: true,
             notify_start: true,
             notify_clutch: true,

@@ -20,7 +20,7 @@ It is a companion to the [Spreadsheet Hoop](https://github.com/Jojorabbit21/Spre
 
 | | |
 |---|---|
-| <img src="docs/widget.png" width="380" alt="The widget listing three games, with a green +4 badge for the favorite team"> | **Desktop widget**<br>Live scores that stay on top of your windows, in any corner or anywhere you drag them. Your team gets a badge with its margin. |
+| <img src="docs/widget.png" width="380" alt="The widget listing three games, with a green +4 badge for the favorite team"> | **Desktop widget**<br>Live scores that stay on top of your windows, in any corner or anywhere you drag them. Your team gets a badge with its margin, and ✕ shrinks the widget to a small basketball. |
 | <img src="docs/boxscore.png" width="380" alt="A box score bubble above the game detail, with a tab for each team"> | **Game detail and box score**<br>Click a game for scores by quarter and the latest play, then open the box score in a bubble with a tab for each team. |
 
 - **Shots on a hoop.** In the game detail, the ball drops through the net with SWISH!, MONEY or CASH when a team scores, and clangs off the rim with BRICK on a miss. You can keep only the words, or turn it off.
@@ -32,7 +32,7 @@ It is a companion to the [Spreadsheet Hoop](https://github.com/Jojorabbit21/Spre
 ## Why Corner Basket
 
 - **No tab to check.** The score is already on your screen while you work.
-- **Out of the way.** Turn on click-through and your clicks go to the window below. The widget hides when there are no games.
+- **Out of the way.** Shrink the widget to a basketball when you need the room, and click the ball to bring it back. Or turn on click-through and your clicks go to the window below. The widget hides when there are no games.
 - **Private.** No account, no ads, no tracking. The app only contacts ESPN, for scores and team logos, and GitHub, for updates. It keeps your settings on your computer.
 - **Free and open source**, under the MIT license.
 
@@ -64,8 +64,9 @@ Version 0.1.0 can't update itself: install the latest version over it once.
 1. **Pick your team.** Settings open on the first launch. Choose a favorite team to see its games first and get its alerts. Without one, the widget shows live games.
 2. **See a game.** Click it in the widget or in the menu bar / tray menu. Click the detail again to go back to the list.
 3. **Open the box score** with the button at the top of the detail. Switch teams with the tabs, and close it with ✕.
-4. **Move the widget.** Choose a corner in Settings, or turn off **Lock position** and drag it.
-5. **Change anything else** in the menu's **Settings…**. Changes apply right away.
+4. **Move the widget.** Drag it anywhere, or choose a corner in Settings. Turn on **Lock position** to keep it from moving.
+5. **Minimize it** with the ✕ at its top right. Click the basketball to open it again; you can drag the ball too.
+6. **Change anything else** in the menu's **Settings…**. Changes apply right away.
 
 Closing the Settings window leaves the app running. To quit, choose **Quit Corner Basket** in the menu.
 

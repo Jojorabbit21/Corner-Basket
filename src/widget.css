@@ -23,9 +23,29 @@ html, body { margin: 0; padding: 0; background: transparent; overflow: hidden; u
 .bg-shadow #box { text-shadow: 0 1px 2px rgba(0,0,0,.85), 0 0 6px rgba(0,0,0,.55); }
 .bg-dark #box { background: rgba(20, 22, 26, .72); }
 .bg-light #box { background: rgba(255, 255, 255, .82); }
-/* unlocked: a dashed outline so it is clear the widget can be dragged */
-.unlocked #box { outline: 1px dashed rgba(127,127,127,.8); outline-offset: -1px; }
-.bg-none.unlocked #box, .bg-shadow.unlocked #box { background: rgba(127,127,127,.18); }
+/* not quite transparent: the system may pass a press on fully clear pixels to the window below */
+.bg-none.movable #box, .bg-shadow.movable #box { background: rgba(127, 127, 127, .01); }
+/* a faint plate under the mouse shows how far the widget reaches, to grab it anywhere */
+.bg-none.movable:not(.mini) #box:hover, .bg-shadow.movable:not(.mini) #box:hover { background: rgba(127, 127, 127, .18); }
+
+/* the list of games, with the minimize button at its top right */
+.list { display: flex; flex-direction: column; gap: calc(var(--size) * .35); }
+#box:has(> .list) { flex-direction: row; align-items: flex-start; gap: .5em; }
+/* always visible: a window in the background may not notice the mouse over it */
+.wmin {
+  flex: none; width: 1.5em; height: 1.5em; padding: 0; border: 0; border-radius: 50%; cursor: pointer;
+  font: inherit; font-size: .72em; line-height: 1; color: inherit; text-shadow: inherit;
+  background: rgba(127, 127, 127, .35); opacity: .8;
+}
+.list + .wmin { margin-top: .12em; }
+.dright .wmin { font-size: .88em; }
+.wmin:hover { opacity: 1; background: rgba(127, 127, 127, .5); }
+
+/* minimized: just the ball */
+.mini #box { padding: 4px; }
+.wball { display: block; width: calc(var(--size) * 2.6); height: calc(var(--size) * 2.6); padding: 0; border: 0; background: none; cursor: pointer; }
+.wball svg { display: block; width: 100%; height: 100%; filter: drop-shadow(0 1px 2px rgba(0, 0, 0, .45)); transition: transform .35s ease-out; }
+.wball:hover svg { transform: rotate(40deg); }
 
 .row { display: flex; align-items: center; gap: .5em; }
 .two .row { flex-direction: column; align-items: flex-start; gap: .05em; }

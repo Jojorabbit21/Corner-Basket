@@ -19,7 +19,7 @@ const I18N = {
     widget: "바탕화면 위젯", widgetOn: "위젯 보이기", scope: "보여줄 경기",
     scopeAuto: "응원 팀 경기, 없으면 진행 중인 경기", scopeFav: "응원 팀 경기만", scopeLive: "진행 중인 모든 경기", scopeAll: "오늘의 모든 경기",
     max: "최대 경기 수", layout: "배치", layoutOne: "한 줄", layoutTwo: "두 줄 (점수 / 시간)",
-    position: "위치", positionHint: "고정을 끄면 위젯을 끌어서 원하는 곳에 둘 수 있습니다.", margin: "화면 가장자리 여백",
+    position: "위치", positionHint: "위젯을 끌어서 원하는 곳에 둘 수도 있습니다.", positionHintPinned: "위치 고정을 끄면 위젯을 끌어서 원하는 곳에 둘 수 있습니다.", margin: "화면 가장자리 여백",
     locked: "위치 고정", clickThrough: "클릭 통과 (경기 선택은 메뉴 막대에서만)", hideIdle: "경기가 없으면 숨기기",
     look: "모양", font: "글꼴", fontSystem: "시스템", fontRounded: "둥근", fontMono: "고정폭", size: "글자 크기", bold: "굵게",
     color: "글자 색", background: "배경", bgNone: "없음", bgShadow: "그림자", bgDark: "어두운 판", bgLight: "밝은 판",
@@ -35,7 +35,7 @@ const I18N = {
     widget: "Desktop widget", widgetOn: "Show widget", scope: "Games to show",
     scopeAuto: "Favorite team, else live games", scopeFav: "Favorite team only", scopeLive: "All live games", scopeAll: "All games today",
     max: "Max games", layout: "Layout", layoutOne: "One line", layoutTwo: "Two lines (score / clock)",
-    position: "Position", positionHint: "Unlock the widget to drag it anywhere.", margin: "Distance from the screen edge",
+    position: "Position", positionHint: "You can also drag the widget anywhere.", positionHintPinned: "Turn off Lock position to drag the widget anywhere.", margin: "Distance from the screen edge",
     locked: "Lock position", clickThrough: "Click-through (pick games from the menu bar only)", hideIdle: "Hide when no games",
     look: "Look", font: "Font", fontSystem: "System", fontRounded: "Rounded", fontMono: "Monospace", size: "Text size", bold: "Bold",
     color: "Text color", background: "Background", bgNone: "None", bgShadow: "Shadow", bgDark: "Dark", bgLight: "Light",
@@ -70,8 +70,7 @@ function fill() {
   document.querySelectorAll("[data-name]").forEach((g) => {
     g.querySelectorAll("button").forEach((b) => b.classList.toggle("on", b.value === S[g.dataset.name]));
   });
-  // the "only when unlocked" hint only matters when the widget is locked
-  document.querySelector(".hint:not(.hint-left)").style.visibility = S.widgetLocked ? "visible" : "hidden";
+  document.querySelector("[data-t=positionHint]").textContent = L(S.widgetPinned ? "positionHintPinned" : "positionHint");
 }
 
 let saving;

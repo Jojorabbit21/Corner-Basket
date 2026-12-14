@@ -48,8 +48,11 @@ struct Core {
     // set when the app moves the widget, so its Moved events are not taken for a drag
     placed_at: Option<Instant>,
     drag_seq: u64,
-    // where the widget box sits inside its window (moves when the box score bubble opens)
+    // the user is dragging the widget: leave the window alone until it settles
+    dragging: bool,
+    // where the widget box sits inside its window (moves when the box score bubble opens), and its size
     widget_offset: (f64, f64),
+    widget_box: (f64, f64),
     // which logos the tray icon shows now ("" = the app icon), to skip redundant updates
     tray_icon: Option<String>,
     update: update::State,
@@ -156,7 +159,7 @@ fn render_tray(app: &AppHandle) {
 fn render_widget(app: &AppHandle) {
     let Some(win) = app.get_webview_window("widget") else { return };
     let shared = app.state::<Shared>();
-    let (payload, show, locked) = {
+    let (payload, show, through) = {
         let core = shared.core.lock().unwrap();
         let s = &core.settings;
         let now = Instant::now();
@@ -171,9 +174,11 @@ fn render_widget(app: &AppHandle) {
         } else {
             t(&s.lang, "noGames").to_string()
         };
-        (WidgetPayload { items, detail, empty, settings: s.clone() }, show, s.widget_click_through)
+        // the basketball takes clicks even with click-through on, or there would be no way back
+        let through = s.widget_click_through && !s.widget_minimized;
+        (WidgetPayload { items, detail, empty, settings: s.clone() }, show, through)
     };
-    let _ = win.set_ignore_cursor_events(locked);
+    let _ = win.set_ignore_cursor_events(through);
     let _ = app.emit_to("widget", "render", payload);
     if show {
         let _ = win.show();
@@ -190,15 +195,22 @@ fn place_widget(app: &AppHandle, win: &WebviewWindow, w: f64, h: f64, bx: f64, b
     let shared = app.state::<Shared>();
     let s = {
         let mut core = shared.core.lock().unwrap();
+        if core.dragging {
+            return; // drawn again once the drag settles
+        }
         core.placed_at = Some(Instant::now());
         core.widget_offset = (bx, by);
+        core.widget_box = (bw, bh);
         core.settings.clone()
     };
     let _ = win.set_size(LogicalSize::new(w, h));
     let (w, h) = (bw, bh);
 
     let (x, y) = if s.widget_position == "custom" {
-        (s.widget_x, s.widget_y)
+        // the anchored corner stays put, so the widget grows and shrinks toward the middle of the screen
+        let x = if s.widget_anchor.ends_with("right") { s.widget_x - w } else { s.widget_x };
+        let y = if s.widget_anchor.starts_with("bottom") { s.widget_y - h } else { s.widget_y };
+        keep_on_screen(win, x, y, w, h)
     } else {
         let Some(m) = win.current_monitor().ok().flatten().or_else(|| win.primary_monitor().ok().flatten()) else {
             return;
@@ -216,6 +228,58 @@ fn place_widget(app: &AppHandle, win: &WebviewWindow, w: f64, h: f64, bx: f64, b
         )
     };
     let _ = win.set_position(LogicalPosition::new(x - bx, y - by));
+}
+
+/// A monitor's bounds: x, y, width, height.
+fn bounds(m: &tauri::Monitor) -> (f64, f64, f64, f64) {
+    let k = m.scale_factor();
+    (m.position().x as f64 / k, m.position().y as f64 / k, m.size().width as f64 / k, m.size().height as f64 / k)
+}
+
+/// The monitor the middle of a box is on.
+fn monitor_at(win: &WebviewWindow, x: f64, y: f64, w: f64, h: f64) -> Option<(f64, f64, f64, f64)> {
+    let (cx, cy) = (x + w / 2.0, y + h / 2.0);
+    let all = win.available_monitors().ok()?;
+    all.iter().map(bounds).find(|(mx, my, mw, mh)| cx >= *mx && cx < mx + mw && cy >= *my && cy < my + mh)
+}
+
+/// Pull a dragged widget back into view: it may have grown past an edge, or its monitor may be gone.
+fn keep_on_screen(win: &WebviewWindow, x: f64, y: f64, w: f64, h: f64) -> (f64, f64) {
+    let m = monitor_at(win, x, y, w, h).or_else(|| win.primary_monitor().ok().flatten().map(|m| bounds(&m)));
+    m.map_or((x, y), |m| clamp_to(m, x, y, w, h))
+}
+
+fn clamp_to((mx, my, mw, mh): (f64, f64, f64, f64), x: f64, y: f64, w: f64, h: f64) -> (f64, f64) {
+    (x.min(mx + mw - w).max(mx), y.min(my + mh - h).max(my))
+}
+
+/// The corner of a dragged widget nearest to a corner of its monitor, as (anchor, x, y).
+fn anchor_for((mx, my, mw, mh): (f64, f64, f64, f64), x: f64, y: f64, w: f64, h: f64) -> (String, f64, f64) {
+    let right = x + w / 2.0 > mx + mw / 2.0;
+    let bottom = y + h / 2.0 > my + mh / 2.0;
+    let name = format!("{}-{}", if bottom { "bottom" } else { "top" }, if right { "right" } else { "left" });
+    (name, if right { x + w } else { x }, if bottom { y + h } else { y })
+}
+
+/// Save where the widget was dropped once it has not moved for a moment, then draw it again
+/// (nothing was placed during the drag).
+fn settle_drag(app: &AppHandle, seq: u64) {
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        tokio::time::sleep(Duration::from_millis(600)).await;
+        let shared = app.state::<Shared>();
+        let s = {
+            let mut core = shared.core.lock().unwrap();
+            if core.drag_seq != seq {
+                return;
+            }
+            core.dragging = false;
+            core.settings.clone()
+        };
+        settings::save(&app, &s);
+        let _ = app.emit_to("settings", "settings-changed", s);
+        render_widget(&app);
+    });
 }
 
 // ---------- tray menu ----------
@@ -263,7 +327,7 @@ fn menu_model(app: &AppHandle) -> MenuModel {
         logo_keys,
         updated: updated.map(|u| format!("{} {}", t(lang, "updated"), text::clock_time(lang, &u))),
         widget: s.widget,
-        locked: s.widget_locked,
+        locked: s.widget_pinned,
         tray_text: s.tray_text,
         update,
     }
@@ -383,7 +447,7 @@ fn on_menu(app: &AppHandle, id: &str) {
                 let mut core = shared.core.lock().unwrap();
                 match id {
                     "widget" => core.settings.widget = !core.settings.widget,
-                    "lock" => core.settings.widget_locked = !core.settings.widget_locked,
+                    "lock" => core.settings.widget_pinned = !core.settings.widget_pinned,
                     _ => core.settings.tray_text = !core.settings.tray_text,
                 }
                 core.settings.clone()
@@ -403,12 +467,29 @@ fn on_menu(app: &AppHandle, id: &str) {
             {
                 let shared = app.state::<Shared>();
                 let mut core = shared.core.lock().unwrap();
-                core.selected = if core.selected.as_deref() == Some(id.as_str()) { None } else { Some(id) };
+                let same = core.selected.as_deref() == Some(id.as_str());
+                core.selected = if same && !core.settings.widget_minimized { None } else { Some(id) };
             }
-            render_widget(app);
+            set_minimized(app, false);
         }
         _ => {}
     }
+}
+
+/// Shrink the widget to a basketball, or bring it back.
+fn set_minimized(app: &AppHandle, minimized: bool) {
+    let changed = {
+        let shared = app.state::<Shared>();
+        let mut core = shared.core.lock().unwrap();
+        let changed = core.settings.widget_minimized != minimized;
+        core.settings.widget_minimized = minimized;
+        changed.then(|| core.settings.clone())
+    };
+    if let Some(s) = changed {
+        settings::save(app, &s);
+        let _ = app.emit_to("settings", "settings-changed", s);
+    }
+    render_widget(app);
 }
 
 fn open_settings(app: &AppHandle) {
@@ -616,6 +697,26 @@ fn select_game(app: AppHandle, state: tauri::State<Shared>, id: Option<String>) 
 }
 
 #[tauri::command]
+fn minimize_widget(app: AppHandle, minimized: bool) {
+    set_minimized(&app, minimized);
+}
+
+/// The page is about to start dragging the window.
+#[tauri::command]
+fn drag_started(app: AppHandle, state: tauri::State<Shared>) {
+    let seq = {
+        let mut core = state.core.lock().unwrap();
+        if core.settings.widget_pinned {
+            return;
+        }
+        core.dragging = true;
+        core.drag_seq += 1;
+        core.drag_seq
+    };
+    settle_drag(&app, seq);
+}
+
+#[tauri::command]
 fn widget_ready(app: AppHandle) {
     render_widget(&app);
 }
@@ -645,6 +746,8 @@ pub fn run() {
             refresh_now,
             widget_size,
             widget_ready,
+            minimize_widget,
+            drag_started,
             select_game,
             get_boxscore,
             reset_position
@@ -699,36 +802,53 @@ pub fn run() {
             ("widget", WindowEvent::Moved(pos)) => {
                 let app = window.app_handle().clone();
                 let scale = window.scale_factor().unwrap_or(1.0);
+                let Some(win) = app.get_webview_window("widget") else { return };
                 let seq = {
                     let shared = app.state::<Shared>();
                     let mut core = shared.core.lock().unwrap();
                     let ours = core.placed_at.map(|t| t.elapsed() < Duration::from_millis(500)).unwrap_or(false);
-                    if ours || core.settings.widget_locked {
+                    if core.settings.widget_pinned || (ours && !core.dragging) {
                         return;
                     }
+                    let (x, y) = (pos.x as f64 / scale + core.widget_offset.0, pos.y as f64 / scale + core.widget_offset.1);
+                    let (w, h) = core.widget_box;
+                    let (anchor, x, y) = match monitor_at(&win, x, y, w, h) {
+                        Some(m) => anchor_for(m, x, y, w, h),
+                        None => ("top-left".into(), x, y),
+                    };
                     core.settings.widget_position = "custom".into();
-                    core.settings.widget_x = pos.x as f64 / scale + core.widget_offset.0;
-                    core.settings.widget_y = pos.y as f64 / scale + core.widget_offset.1;
+                    core.settings.widget_anchor = anchor;
+                    core.settings.widget_x = x;
+                    core.settings.widget_y = y;
                     core.drag_seq += 1;
                     core.drag_seq
                 };
-                // save once the drag settles
-                tauri::async_runtime::spawn(async move {
-                    tokio::time::sleep(Duration::from_millis(600)).await;
-                    let shared = app.state::<Shared>();
-                    let s = {
-                        let core = shared.core.lock().unwrap();
-                        if core.drag_seq != seq {
-                            return;
-                        }
-                        core.settings.clone()
-                    };
-                    settings::save(&app, &s);
-                    let _ = app.emit_to("settings", "settings-changed", s);
-                });
+                settle_drag(&app, seq);
             }
             _ => {}
         })
         .run(tauri::generate_context!())
         .expect("error while running Corner Basket");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const SCREEN: (f64, f64, f64, f64) = (0.0, 0.0, 1800.0, 1100.0);
+
+    #[test]
+    fn a_dragged_widget_is_anchored_to_the_nearest_corner() {
+        assert_eq!(anchor_for(SCREEN, 100.0, 50.0, 200.0, 50.0), ("top-left".into(), 100.0, 50.0));
+        assert_eq!(anchor_for(SCREEN, 1500.0, 1000.0, 200.0, 50.0), ("bottom-right".into(), 1700.0, 1050.0));
+        // a second monitor to the left
+        assert_eq!(anchor_for((-1000.0, 0.0, 1000.0, 800.0), -300.0, 10.0, 200.0, 50.0), ("top-right".into(), -100.0, 10.0));
+    }
+
+    #[test]
+    fn a_widget_past_an_edge_is_pulled_back() {
+        assert_eq!(clamp_to(SCREEN, 1750.0, 1090.0, 300.0, 100.0), (1500.0, 1000.0));
+        assert_eq!(clamp_to(SCREEN, -50.0, -20.0, 300.0, 100.0), (0.0, 0.0));
+        assert_eq!(clamp_to(SCREEN, 400.0, 300.0, 300.0, 100.0), (400.0, 300.0));
+    }
 }

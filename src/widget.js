@@ -7,7 +7,7 @@ const { getCurrentWindow } = window.__TAURI__.window;
 const root = document.getElementById("root");
 const box = document.getElementById("box");
 const pop = document.getElementById("pop");
-let locked = true;
+let pinned = false;
 
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 
@@ -30,6 +30,24 @@ function matchup(it, s) {
     : `${team(a)} ${score(a)} <span class="joiner">-</span> ${score(b)} ${team(b)}`;
 }
 
+// ---------- minimize ----------
+// "✕" shrinks the widget to a basketball; clicking the ball brings the widget back.
+const MIN_TEXT = { ko: { min: "농구공으로 최소화", open: "위젯 펼치기" }, en: { min: "Minimize to a basketball", open: "Open the widget" } };
+const minText = (s) => MIN_TEXT[s.lang] || MIN_TEXT.en;
+const minButton = (s) => (s.widgetClickThrough ? "" : `<button type="button" class="wmin" title="${minText(s).min}" aria-label="${minText(s).min}">✕</button>`);
+const ballView = (s) => `<button type="button" class="wball" title="${minText(s).open}" aria-label="${minText(s).open}">
+  <svg viewBox="0 0 48 48" aria-hidden="true">
+    <defs>
+      <radialGradient id="wbFill" cx="36%" cy="30%" r="75%"><stop offset="0" stop-color="#ffab5c"/><stop offset=".55" stop-color="#ee7a22"/><stop offset="1" stop-color="#b94f0d"/></radialGradient>
+      <clipPath id="wbClip"><circle cx="24" cy="24" r="21"/></clipPath>
+    </defs>
+    <circle cx="24" cy="24" r="21" fill="url(#wbFill)"/>
+    <g clip-path="url(#wbClip)" fill="none" stroke="#3a1d0b" stroke-width="2">
+      <path d="M24 2v44M2 24h44"/><circle cx="1" cy="24" r="15.5"/><circle cx="47" cy="24" r="15.5"/>
+    </g>
+    <circle cx="24" cy="24" r="21" fill="none" stroke="#3a1d0b" stroke-width="2"/>
+  </svg></button>`;
+
 // one team's logo for the current backdrop
 const logoOf = (t, s) => (s.widgetBackground !== "light" ? t.logoDark || t.logo : t.logo);
 
@@ -50,7 +68,7 @@ function detailView(d, s) {
   };
   return `<div class="detail${d.clutch ? " clutch" : ""}">
     <div class="dhead"><span class="back">‹ ${esc(d.back)}</span>
-      <span class="dright">${d.started && !s.widgetClickThrough ? `<span class="boxbtn${bs.open ? " on" : ""}" data-id="${esc(d.id)}">${esc(d.boxLabel)}</span>` : ""}<span class="dstatus${d.live ? " live" : ""}">${esc(d.status)}</span></span></div>
+      <span class="dright">${d.started && !s.widgetClickThrough ? `<span class="boxbtn${bs.open ? " on" : ""}" data-id="${esc(d.id)}">${esc(d.boxLabel)}</span>` : ""}<span class="dstatus${d.live ? " live" : ""}">${esc(d.status)}</span>${minButton(s)}</span></div>
     <table class="ls"><tr><th></th>${head}<th class="tot">${esc(d.total)}</th></tr>${d.teams.map(row).join("")}</table>
     ${playView(d.play, s)}
   </div>`;
@@ -175,18 +193,21 @@ function bubbleView(s, below) {
 
 function render(payload) {
   last = payload;
-  const { items, detail, empty, settings: s } = payload;
+  const { items, empty, settings: s } = payload;
+  const mini = s.widgetMinimized;
+  const detail = mini ? null : payload.detail;
   // the bubble belongs to the open detail; leaving it (or click-through) closes it
   if (bs.open && (!detail || detail.id !== bs.id || s.widgetClickThrough)) boxClose();
   const sc = pop.querySelector(".bscroll.on");
   if (sc) bs.scroll = sc.scrollTop;
-  locked = s.widgetLocked;
+  pinned = s.widgetPinned;
   const b = document.body;
   b.className = [
     `f-${s.widgetFont}`, `bg-${s.widgetBackground}`,
     s.widgetLayout === "two" ? "two" : "one",
     s.widgetTone ? "tone" : "",
-    locked ? "" : "unlocked",
+    pinned ? "" : "movable",
+    mini ? "mini" : "",
     s.widgetClickThrough ? "" : "clickable",
   ].join(" ");
   b.style.setProperty("--size", `${s.widgetSize}px`);
@@ -198,8 +219,9 @@ function render(payload) {
   // it lines up with the widget's outer edge
   const pos = s.widgetPosition || "";
   const custom = pos === "custom";
-  const below = custom ? s.widgetY < screen.height / 2 : pos.startsWith("top");
-  const left = custom ? s.widgetX < screen.width / 2 : pos.endsWith("left");
+  const corner = custom ? s.widgetAnchor : pos;
+  const below = corner ? corner.startsWith("top") : s.widgetY < screen.height / 2;
+  const left = corner ? corner.endsWith("left") : s.widgetX < screen.width / 2;
   root.className = `${below ? "below" : ""} ${left ? "left" : ""}`;
   pop.innerHTML = detail && bs.open ? bubbleView(s, below) : "";
   if (detail) {
@@ -224,9 +246,10 @@ function render(payload) {
     else hs.id = null;
   } else {
     hs.id = null;
-    box.classList.remove("withhoop");
+    box.classList.remove("withhoop", "withwords");
   }
-  if (!detail) box.innerHTML = items.length
+  if (mini) box.innerHTML = ballView(s);
+  else if (!detail) box.innerHTML = `<div class="list">${items.length
     ? items.map((it) => {
         const badge = s.widgetBadge && it.badge ? `<span class="badge ${it.tone}">${esc(it.badge)}</span>` : "";
         const main = `<span class="main">${matchup(it, s)}</span>`;
@@ -236,7 +259,7 @@ function render(payload) {
           ? `<div class="${cls}"><div class="head">${badge}${main}</div>${sub}</div>`
           : `<div class="${cls}">${badge}${main}${sub}</div>`;
       }).join("")
-    : `<div class="row empty">${esc(empty)}</div>`;
+    : `<div class="row empty">${esc(empty)}</div>`}</div>${minButton(s)}`;
 
   const sc2 = pop.querySelector(".bscroll.on");
   if (sc2) sc2.scrollTop = bs.scroll;
@@ -254,7 +277,7 @@ function render(payload) {
   invoke("widget_size", { width: r.width, height: r.height, boxX: w.left - r.left, boxY: w.top - r.top, boxW: w.width, boxH: w.height });
 }
 
-// Unlocked: drag to move (once the mouse has moved a little, so a plain click still picks a game).
+// Drag to move, unless pinned (once the mouse has moved a little, so a plain click still picks a game).
 // Click a game to open its detail; click "‹" in the detail to go back.
 let down = null;
 box.addEventListener("mousedown", (e) => {
@@ -262,9 +285,10 @@ box.addEventListener("mousedown", (e) => {
   if (e.button === 0) down = { x: e.screenX, y: e.screenY, dragged: false };
 });
 box.addEventListener("mousemove", (e) => {
-  if (!down || locked || down.dragged || !(e.buttons & 1)) return;
+  if (!down || pinned || down.dragged || !(e.buttons & 1)) return;
   if (Math.hypot(e.screenX - down.x, e.screenY - down.y) > 4) {
     down.dragged = true;
+    invoke("drag_started");
     getCurrentWindow().startDragging();
   }
 });
@@ -272,6 +296,11 @@ root.addEventListener("click", (e) => {
   const dragged = down?.dragged;
   down = null;
   if (dragged) return;
+  const min = e.target.closest(".wmin");
+  if (min || e.target.closest(".wball")) {
+    invoke("minimize_widget", { minimized: !!min });
+    return;
+  }
   const boxBtn = e.target.closest(".boxbtn");
   if (boxBtn) {
     if (bs.open) boxClose();
