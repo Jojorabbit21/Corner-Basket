@@ -2,8 +2,12 @@
 #
 # To release: bump "version" in src-tauri/tauri.conf.json (and package.json), commit, then
 #   git tag v0.2.0 && git push origin v0.2.0
-# The tag must match the app version. Check the draft on the Releases page, then publish it.
+# The tag must match the app version. Check the draft on the Releases page, then publish it:
+# publishing is what offers the update to everyone who has the app (through latest.json).
+# Needs the secrets TAURI_SIGNING_PRIVATE_KEY and TAURI_SIGNING_PRIVATE_KEY_PASSWORD.
 # It can also be run by hand (Actions → Release → Run workflow) for a tag that already exists.
+
+# Actions are pinned to commits, so a tag moved to other code can not slip into a release.
 
 name: Release
 
@@ -31,7 +35,7 @@ jobs:
   check:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           ref: ${{ env.TAG }}
       - name: Tag matches the app version
@@ -51,45 +55,66 @@ jobs:
           # one universal app for Apple silicon and Intel Macs
           - platform: macos-latest
             rust-targets: aarch64-apple-darwin,x86_64-apple-darwin
-            args: --target universal-apple-darwin
+            args: --target universal-apple-darwin --config src-tauri/tauri.release.conf.json
           - platform: windows-latest
             rust-targets: ""
-            args: ""
+            args: --config src-tauri/tauri.release.conf.json
     runs-on: ${{ matrix.platform }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           ref: ${{ env.TAG }}
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with:
           node-version: 20
           cache: npm
 
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with:
           targets: ${{ matrix.rust-targets }}
 
-      - uses: swatinem/rust-cache@v2
+      - uses: swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: "./src-tauri -> target"
 
       - name: Install the Tauri CLI
         run: npm ci
 
-      - uses: tauri-apps/tauri-action@v0
+      - uses: tauri-apps/tauri-action@84b9d35b5fc46c1e45415bdb6144030364f7ebc5 # v0.6.2
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # signs the update files; the app checks them against the public key in tauri.conf.json
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         with:
           tagName: ${{ env.TAG }}
           releaseName: "Corner Basket ${{ env.TAG }}"
           releaseBody: |
             **macOS** (Apple silicon and Intel): download the `.dmg`, open it and drag Corner Basket to Applications.
-            The app is not signed yet, so the first time: right-click it → Open, or System Settings → Privacy & Security → Open Anyway.
+            The app is not signed yet, so the first time: open it once, then go to System Settings → Privacy & Security → Open Anyway.
 
             **Windows**: download the `-setup.exe` (or the `.msi`). If SmartScreen warns, choose More info → Run anyway.
 
             Not affiliated with the NBA or ESPN.
           releaseDraft: true
+          updaterJsonPreferNsis: true
           prerelease: false
           args: ${{ matrix.args }}
+
+  # installed apps read latest.json, so a release without every platform in it would leave some behind
+  verify:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - name: The update file covers every platform
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh release download "$TAG" --pattern latest.json
+          jq '{version, platforms: (.platforms | map_values(.url))}' latest.json
+          jq -e --arg v "${TAG#v}" '
+            (.version | ltrimstr("v")) == $v and
+            ([.platforms["darwin-aarch64", "darwin-x86_64", "windows-x86_64"] | (.url and .signature)] | all)
+          ' latest.json

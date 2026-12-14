@@ -9,6 +9,7 @@ mod text;
 mod track;
 #[cfg(target_os = "macos")]
 mod tray_rich;
+mod update;
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
@@ -51,6 +52,7 @@ struct Core {
     widget_offset: (f64, f64),
     // which logos the tray icon shows now ("" = the app icon), to skip redundant updates
     tray_icon: Option<String>,
+    update: update::State,
 }
 
 struct Shared {
@@ -229,13 +231,14 @@ struct MenuModel {
     widget: bool,
     locked: bool,
     tray_text: bool,
+    update: update::State,
 }
 
 fn menu_model(app: &AppHandle) -> MenuModel {
     let shared = app.state::<Shared>();
-    let (s, games, error, updated) = {
+    let (s, games, error, updated, update) = {
         let core = shared.core.lock().unwrap();
-        (core.settings.clone(), core.games.clone(), core.error.is_some(), core.updated)
+        (core.settings.clone(), core.games.clone(), core.error.is_some(), core.updated, core.update.clone())
     };
     let lang = s.lang.as_str();
     let mut logo_keys = Vec::new();
@@ -262,6 +265,7 @@ fn menu_model(app: &AppHandle) -> MenuModel {
         widget: s.widget,
         locked: s.widget_locked,
         tray_text: s.tray_text,
+        update,
     }
 }
 
@@ -289,6 +293,7 @@ struct MenuHandles {
     widget: CheckMenuItem<tauri::Wry>,
     lock: CheckMenuItem<tauri::Wry>,
     traytext: CheckMenuItem<tauri::Wry>,
+    update: MenuItem<tauri::Wry>,
 }
 
 fn build_menu(app: &AppHandle, m: &MenuModel) -> tauri::Result<(Menu<tauri::Wry>, MenuHandles)> {
@@ -321,7 +326,8 @@ fn build_menu(app: &AppHandle, m: &MenuModel) -> tauri::Result<(Menu<tauri::Wry>
     let widget = CheckMenuItem::with_id(app, "widget", t(lang, "menuWidget"), true, m.widget, None::<&str>)?;
     let lock = CheckMenuItem::with_id(app, "lock", t(lang, "menuLock"), m.widget, m.locked, None::<&str>)?;
     let traytext = CheckMenuItem::with_id(app, "traytext", t(lang, "menuTrayText"), true, m.tray_text, None::<&str>)?;
-    let handles = MenuHandles { shape: m.shape(), lines, updated, widget: widget.clone(), lock: lock.clone(), traytext: traytext.clone() };
+    let update = MenuItem::with_id(app, "update", m.update.label(lang), !m.update.busy(), None::<&str>)?;
+    let handles = MenuHandles { shape: m.shape(), lines, updated, widget: widget.clone(), lock: lock.clone(), traytext: traytext.clone(), update: update.clone() };
     owned.push(Box::new(PredefinedMenuItem::separator(app)?));
     owned.push(Box::new(widget));
     owned.push(Box::new(lock));
@@ -329,6 +335,7 @@ fn build_menu(app: &AppHandle, m: &MenuModel) -> tauri::Result<(Menu<tauri::Wry>
     owned.push(Box::new(PredefinedMenuItem::separator(app)?));
     owned.push(Box::new(MenuItem::with_id(app, "refresh", t(lang, "menuRefresh"), true, Some("CmdOrCtrl+R"))?));
     owned.push(Box::new(MenuItem::with_id(app, "settings", t(lang, "menuSettings"), true, Some("CmdOrCtrl+,"))?));
+    owned.push(Box::new(update));
     owned.push(Box::new(PredefinedMenuItem::separator(app)?));
     owned.push(Box::new(MenuItem::with_id(app, "quit", t(lang, "menuQuit"), true, Some("CmdOrCtrl+Q"))?));
 
@@ -358,6 +365,8 @@ fn refresh_menu(app: &AppHandle) {
         let _ = h.lock.set_checked(model.locked);
         let _ = h.lock.set_enabled(model.widget);
         let _ = h.traytext.set_checked(model.tray_text);
+        let _ = h.update.set_text(model.update.label(&model.lang));
+        let _ = h.update.set_enabled(!model.update.busy());
         return;
     }
     if let (Some(tray), Ok((menu, handles))) = (app.tray_by_id(TRAY_ID), build_menu(app, &model)) {
@@ -386,6 +395,7 @@ fn on_menu(app: &AppHandle, id: &str) {
         }
         "refresh" => app.state::<Shared>().wake.notify_one(),
         "settings" => open_settings(app),
+        "update" => update::clicked(app),
         "quit" => app.exit(0),
         // a game in the menu: show it in the widget (again to go back to the list)
         id if id.starts_with("g-") => {
@@ -626,6 +636,7 @@ fn reset_position(app: AppHandle, state: tauri::State<Shared>, corner: String) {
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_notification::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_autostart::init(MacosLauncher::LaunchAgent, None))
         .invoke_handler(tauri::generate_handler![
             get_settings,
@@ -672,6 +683,7 @@ pub fn run() {
                 .build(app)?;
 
             start_polling(handle.clone());
+            update::start(handle.clone());
             if first_run {
                 open_settings(&handle);
             }
