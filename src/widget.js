@@ -112,17 +112,6 @@ function hoopFeed(d, s) {
   Object.assign(hs, { totals, play });
 }
 
-// Clicking the hoop plays a sample, in turn: a three, a bank shot, a free throw, a miss.
-const SAMPLES = [{ points: 3 }, { points: 2 }, { points: 1 }, { miss: true }];
-let sample = 0;
-function hoopSample() {
-  const ev = { ...SAMPLES[sample % SAMPLES.length] };
-  const team = last?.detail?.teams[sample % 2];
-  if (team) ev.logo = logoOf(team, last.settings);
-  sample++;
-  fx.shoot(ev);
-}
-
 // ---------- box score bubble ----------
 // Opens over the detail's "Box score" button; one team at a time (tab group), scrolls inside.
 // It lives in this page only: kept across re-renders, refreshed every 20 s while the game is on.
@@ -288,10 +277,6 @@ root.addEventListener("click", (e) => {
     if (bs.open) boxClose();
     else boxOpen(boxBtn.dataset.id);
     if (last) render(last);
-    return;
-  }
-  if (e.target.closest(".hoopbox") || (box.classList.contains("withwords") && e.altKey && e.target.closest("#box"))) {
-    hoopSample();
     return;
   }
   // inside the bubble: switch teams; anything else there does nothing

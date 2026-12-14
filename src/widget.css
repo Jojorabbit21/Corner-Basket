@@ -193,7 +193,6 @@ html, body { margin: 0; padding: 0; background: transparent; overflow: hidden; u
 /* sized by widget.js to the detail's height; the 200×200 scene inside is scaled to fit and clipped */
 .hoopbox { position: relative; flex: none; overflow: hidden; }
 .hoopbox .hoop { transform-origin: 0 0; }
-.clickable .hoopbox { cursor: pointer; }
 /* text only: the words float over the middle of the detail; they never take any room */
 #box.withwords { position: relative; }
 .hoopwords {
