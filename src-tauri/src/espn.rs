@@ -105,6 +105,17 @@ pub async fn fetch_scoreboard(client: &reqwest::Client) -> Result<Vec<Game>, Str
     Ok(games)
 }
 
+/// Whether a URL is on ESPN's image host, over https.
+pub fn is_logo_url(url: &reqwest::Url) -> bool {
+    url.scheme() == "https" && url.host_str().is_some_and(|h| h == "espncdn.com" || h.ends_with(".espncdn.com"))
+}
+
+/// A logo URL from ESPN's data, or "" when it points anywhere but ESPN's image host:
+/// it ends up in the widget's page and in our own requests.
+fn logo_url(v: &Value) -> String {
+    v.as_str().and_then(|s| reqwest::Url::parse(s).ok()).filter(is_logo_url).map(String::from).unwrap_or_default()
+}
+
 fn parse_team(v: &Value) -> Team {
     let t = &v["team"];
     let abbr = t["abbreviation"].as_str().unwrap_or("").to_string();
@@ -113,8 +124,8 @@ fn parse_team(v: &Value) -> Team {
         name: t["shortDisplayName"].as_str().or(t["name"].as_str()).unwrap_or(&abbr).to_string(),
         abbr,
         score: v["score"].as_str().and_then(|s| s.parse().ok()).or(v["score"].as_i64()).unwrap_or(0),
-        logo: t["logo"].as_str().unwrap_or("").to_string(),
-        logo_dark: t["logoDark"].as_str().or(t["logo"].as_str()).unwrap_or("").to_string(),
+        logo: logo_url(&t["logo"]),
+        logo_dark: logo_url(if t["logoDark"].is_string() { &t["logoDark"] } else { &t["logo"] }),
         periods: {
             let mut ls: Vec<(i64, i64)> = v["linescores"]
                 .as_array()
@@ -242,7 +253,7 @@ pub async fn fetch_box(client: &reqwest::Client, id: &str) -> Result<BoxScore, S
         let logo = c["team"]["logos"]
             .as_array()
             .and_then(|l| l.iter().find(|x| x["rel"].as_array().is_some_and(|r| r.iter().any(|y| y == "dark"))).or(l.first()))
-            .map(|x| s(&x["href"]))
+            .map(|x| logo_url(&x["href"]))
             .unwrap_or_default();
         // the players' block for this team
         let block = d["boxscore"]["players"].as_array().and_then(|a| a.iter().find(|p| p["team"]["id"].as_str() == Some(&team_id)));
@@ -284,4 +295,31 @@ pub async fn fetch_box(client: &reqwest::Client, id: &str) -> Result<BoxScore, S
         });
     }
     Ok(BoxScore { id: id.to_string(), state, detail: s(&ty["shortDetail"]), teams })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn logos_come_from_espn_only() {
+        let ok = "https://a.espncdn.com/i/teamlogos/nba/500/den.png";
+        assert_eq!(logo_url(&json!(ok)), ok);
+        for bad in [
+            "http://a.espncdn.com/x.png",
+            "https://example.com/x.png",
+            "https://evilespncdn.com/x.png",
+            "https://a.espncdn.com.example.com/x.png",
+            "https://a.espncdn.com@example.com/x.png",
+            "file:///etc/hosts",
+            "javascript:alert(1)",
+            "",
+        ] {
+            assert_eq!(logo_url(&json!(bad)), "", "{bad}");
+        }
+        assert_eq!(logo_url(&Value::Null), "");
+        // a quote can't close the attribute it is put in
+        assert!(!logo_url(&json!("https://a.espncdn.com/x\" onerror=\"alert(1)")).contains('"'));
+    }
 }

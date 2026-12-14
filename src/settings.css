@@ -31,3 +31,10 @@ input[type=checkbox] { width: 16px; height: 16px; accent-color: var(--accent); }
 footer { display: flex; align-items: center; justify-content: space-between; color: var(--muted); font-size: 12px; }
 footer button { font: inherit; }
 .legal { color: var(--muted); font-size: 11px; margin: 10px 0 0; }
+
+/* text color swatches (not inline: the content security policy blocks style attributes) */
+.sw[data-color="#ffffff"] { background: #ffffff; }
+.sw[data-color="#1f1f1f"] { background: #1f1f1f; }
+.sw[data-color="#ffb020"] { background: #ffb020; }
+.sw[data-color="#5ee38a"] { background: #5ee38a; }
+.sw[data-color="#7fb8ff"] { background: #7fb8ff; }

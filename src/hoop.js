@@ -155,18 +155,21 @@ function hoopLabel(el, html, cls) {
   return l;
 }
 
+// a team's logo; the URL comes from outside the app, so it is escaped like any other text
+const hoopLogo = (src) => `<img src="${String(src).replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`)}" alt="">`;
+
 // the word for a make, picked at random, with the points chip pinned to its bottom right
 function hoopWord(el, ev) {
   const kinds = Object.keys(HOOP_WORDS);
   const kind = kinds[Math.floor(Math.random() * kinds.length)];
   const text = HOOP_WORDS[kind];
-  const logo = ev.logo ? `<img src="${ev.logo}" alt="">` : "";
-  hoopLabel(el, `<span class="hp-wt hp-w-${kind}" data-text="${text}">${text}</span><span class="hp-chip">${logo}+${ev.points}</span>`, "hp-word");
+  const logo = ev.logo ? hoopLogo(ev.logo) : "";
+  hoopLabel(el, `<span class="hp-wt hp-w-${kind}" data-text="${text}">${text}</span><span class="hp-chip">${logo}+${Number(ev.points)}</span>`, "hp-word");
 }
 
 // BRICK, with the logo of the team that missed pinned to its bottom right
 function hoopBrick(el, ev) {
-  const logo = ev.logo ? `<span class="hp-blogo"><img src="${ev.logo}" alt=""></span>` : "";
+  const logo = ev.logo ? `<span class="hp-blogo">${hoopLogo(ev.logo)}</span>` : "";
   hoopLabel(el, `BRICK${logo}`, "hp-brick").dataset.text = "BRICK"; // the 3D extrusion draws data-text
 }
 
